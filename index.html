@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Weather · Kansas City</title>
+<title>Weather</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -308,7 +308,7 @@ async function loadWeather() {
   try {
     points = points || (await getJSON(`${NWS}/points/${CONFIG.lat},${CONFIG.lon}`)).properties;
     const rl = points.relativeLocation?.properties;
-    if (rl) { $('place').textContent = `${rl.city}, ${rl.state}`; document.title = `Weather · ${rl.city}`; }
+    if (rl) { $('place').textContent = `${rl.city}, ${rl.state}`; }
     if (points.timeZone) tz = points.timeZone;
 
     const [hourly, daily, stations] = await Promise.all([
