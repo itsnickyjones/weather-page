@@ -29,8 +29,6 @@
   @media (max-width: 600px) { header h1 { font-size: 19px; } header .meta { font-size: 12px; } }
   .icon-btn.round { width: 32px; height: 32px; border-radius: 50%; }
   .icon-btn.busy { animation: blink 1s infinite; }
-  .link-btn { background: none; border: 0; padding: 0; color: var(--accent); font-size: 13px; cursor: pointer; }
-  .link-btn:hover { text-decoration: underline; }
   header .meta { color: var(--muted); font-size: 13px; }
   button { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
     border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
@@ -154,7 +152,6 @@
         <button id="hereBtn" class="icon-btn round" type="button" title="Show weather for where I am now"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
         <h1 id="place">Kansas City, MO</h1>
       </span>
-      <button id="homeBtn" class="link-btn" type="button" hidden>Back to Kansas City</button>
     </div>
     <div class="meta"><span id="updated">Loading…</span> &nbsp; <button id="refresh">Refresh</button></div>
   </header>
@@ -848,14 +845,11 @@ function setActiveLocation(lat, lon) {
   CONFIG.lat = +lat.toFixed(4); CONFIG.lon = +lon.toFixed(4);
   try { atHome() ? localStorage.removeItem('activeLocation') : localStorage.setItem('activeLocation', JSON.stringify({ lat: CONFIG.lat, lon: CONFIG.lon })); } catch {}
   points = null;                                  // forces a fresh Weather Service lookup for the new spot
-  $('homeBtn').hidden = atHome();
   $('place').textContent = 'Finding the forecast…';
   homeMarker.setLatLng([CONFIG.lat, CONFIG.lon]);
   map.setView([CONFIG.lat, CONFIG.lon], Math.max(map.getZoom(), CONFIG.radarZoom));
   lastRefresh = Date.now(); refreshAll();
 }
-$('homeBtn').hidden = atHome();
-$('homeBtn').onclick = () => { tz = 'America/Chicago'; setActiveLocation(HOME.lat, HOME.lon); };
 $('hereBtn').onclick = () => {
   if (!navigator.geolocation) return;
   const btn = $('hereBtn'); btn.classList.add('busy');
