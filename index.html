@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weather · Kansas City</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  /* ---- Settings live in the CONFIG block in the script below ---- */
+  :root {
+    --bg: #0f1419; --panel: #182029; --panel2: #1f2a35; --line: #2a3744;
+    --text: #e8edf2; --muted: #8b9bab; --accent: #6cb6ff; --warm: #ffb070; --cold: #8fd0ff;
+    --alert: #ff6b6b; --watch: #ffb84d;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  header h1 { margin: 0; font-size: 22px; font-weight: 600; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  button { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  .icon-btn { width: 32px; height: 30px; padding: 0; display: inline-grid; place-items: center; color: var(--text); }
+  .icon-btn:hover { color: var(--accent); }
+
+  .alerts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+  .alert { background: rgba(255,107,107,.12); border: 1px solid var(--alert); border-radius: 10px; padding: 10px 14px; }
+  .alert.watch { background: rgba(255,184,77,.10); border-color: var(--watch); }
+  .alert summary { cursor: pointer; font-weight: 600; }
+  .alert .sub { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6px; }
+  .alert pre { white-space: pre-wrap; font: 13px/1.45 inherit; color: var(--text); margin: 10px 0 0; }
+
+  .grid { display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  .panel h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: .06em; }
+
+  .now .big { display: flex; align-items: center; gap: 14px; }
+  .now .temp { font-size: 64px; font-weight: 300; line-height: 1; }
+  .now .icon { font-size: 54px; }
+  .now .desc { font-size: 18px; margin: 8px 0 2px; }
+  .now .actual { color: var(--muted); font-size: 13px; line-height: 1.2; align-self: flex-end; padding-bottom: 6px; }
+  .now .actual b { color: var(--text); font-size: 18px; font-weight: 500; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin-top: 16px; }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  .stat .v { font-size: 16px; }
+  .trend { font-size: 13px; color: var(--muted); white-space: nowrap; cursor: help; }
+  .trend.down { color: var(--warm); } .trend.up { color: var(--cold); }
+  .sun { margin-top: 14px; color: var(--muted); font-size: 13px; }
+  .sunarc { width: 100%; height: auto; margin-top: 16px; display: block; }
+  .sunarc .sa-t { fill: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .sunarc .sa-k { fill: var(--muted); font-size: 11px; }
+
+  .radar { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+  .radar .bar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .radar .bar h2 { margin: 0; flex: 1; }
+  .radar .bar input[type=range] { width: 160px; accent-color: var(--accent); }
+  .radar .stamp { font-variant-numeric: tabular-nums; color: var(--text); font-size: 13px; min-width: 120px; text-align: right; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 14px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 12px; }
+  .legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #fff;
+    vertical-align: -1px; margin-right: 4px; }
+  .legend .box { display: inline-block; width: 12px; height: 9px; border: 2px solid; margin-right: 4px; vertical-align: -1px; }
+  /* Google Maps-style "my location" button + blue dot */
+  .locate-ctl { margin: 0 12px 14px 0 !important; }
+  .locate-btn { width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 0; padding: 0;
+    box-shadow: 0 1px 4px rgba(0,0,0,.3); display: grid; place-items: center; cursor: pointer; color: #666; }
+  .locate-btn:hover { color: #333; background: #f8f8f8; }
+  .locate-btn .core { opacity: 0; transition: opacity .15s; }
+  .locate-btn.active, .locate-btn.moved { color: #1a73e8; }
+  .locate-btn.active .core { opacity: 1; }
+  .locate-btn.busy { animation: blink 1s infinite; }
+  @keyframes blink { 50% { color: #1a73e8; } }
+  .me-dot { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff;
+    box-shadow: 0 0 4px rgba(0,0,0,.4); position: relative; }
+  .me-dot::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; background: rgba(26,115,232,.35);
+    animation: halo 2s ease-out infinite; z-index: -1; }
+  @keyframes halo { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
+  .wscale { display: inline-flex; vertical-align: -1px; margin: 0 4px; }
+  .wscale i { width: 12px; height: 9px; display: block; }
+  .leaflet-popup-content { font-size: 13px; line-height: 1.45; }
+  .leaflet-popup-content b { font-size: 14px; }
+  #map { min-height: 430px; flex: 1 1 auto; background: #e8e4dc; }
+  .leaflet-container { font: inherit; }
+
+  .hourly { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; margin-top: 12px; }
+  .hr { background: var(--panel2); border-radius: 10px; padding: 8px 4px; text-align: center; }
+  .hr.night { background: #141b23; }
+  details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 12px; }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  details.fold > summary h2 { margin: 0; }
+  details.fold > summary .glance { color: var(--text); font-size: 14px; flex: 1; }
+  details.fold > summary .chev { color: var(--muted); transition: transform .15s; }
+  details.fold[open] > summary .chev { transform: rotate(90deg); }
+  .hr .t { color: var(--muted); font-size: 12px; }
+  .hr .i { font-size: 24px; margin: 4px 0; }
+  .hr .d { font-size: 17px; }
+  .hr .p { color: var(--accent); font-size: 12px; min-height: 16px; }
+
+  .daily { display: flex; flex-direction: column; }
+  .day { display: grid; grid-template-columns: 110px 34px 1fr 56px 90px; align-items: center; gap: 10px;
+    padding: 10px 4px; border-top: 1px solid var(--line); }
+  .day:first-child { border-top: 0; }
+  .day .n { font-weight: 600; }
+  .day .i { font-size: 22px; text-align: center; }
+  .day .s { color: var(--muted); font-size: 14px; }
+  .day .p { color: var(--accent); font-size: 13px; text-align: right; }
+  .day .hl { text-align: right; font-variant-numeric: tabular-nums; }
+  .day .hl .hi { color: var(--warm); } .day .hl .lo { color: var(--cold); margin-left: 8px; }
+  .day details { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+  .day summary { cursor: pointer; }
+  @media (max-width: 600px) { .day { grid-template-columns: 80px 30px 1fr 70px; } .day .p { display: none; } }
+
+  .today { margin-top: 16px; }
+  .today .periods { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .today .periods { grid-template-columns: 1fr; } }
+  .today .pname { font-weight: 600; margin-bottom: 2px; }
+  .today .ptext { color: var(--text); }
+  .keys { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .keys .lbl, .afd .lbl { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  .keys ul { margin: 6px 0 0; padding-left: 20px; } .keys li { margin: 4px 0; }
+  .afd { margin-top: 12px; }
+  .afd > summary { cursor: pointer; color: var(--accent); font-size: 14px; }
+  .afd h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin: 16px 0 4px; }
+  .afd p { margin: 6px 0; font-size: 14px; color: #cfd8e1; max-width: 80ch; }
+  .row2 { margin-top: 16px; display: grid; gap: 16px; }
+  .err { color: var(--alert); font-size: 14px; }
+  footer { color: var(--muted); font-size: 12px; margin-top: 18px; text-align: center; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="place">Kansas City, MO</h1>
+    <div class="meta"><span id="updated">Loading…</span> &nbsp; <button id="refresh">Refresh</button></div>
+  </header>
+
+  <div class="alerts" id="alerts"></div>
+
+  <div class="grid">
+    <section class="panel now" id="now"><h2>What it feels like right now</h2><div class="muted">Loading…</div></section>
+
+    <section class="panel radar">
+      <div class="bar">
+        <h2>Radar</h2>
+        <button id="play" class="icon-btn" title="Play the last 50 minutes"></button>
+        <input type="range" id="scrub" min="0" max="10" value="10">
+        <span class="stamp" id="stamp">—</span>
+      </div>
+      <div id="map"></div>
+      <div class="legend">
+        <span><span class="dot" style="background:#2f6fd6"></span>Storm cell</span>
+        <span><span class="dot" style="background:#ff8c1a"></span>Likely hail</span>
+        <span><span class="dot" style="background:#e0301e"></span>Rotation</span>
+        <span><span class="dot" style="background:#b03ad6"></span>Possible tornado</span>
+        <span>- - ▶ path (arrow = where it's headed), ticks every 15 min</span>
+        <span><span class="box" style="border-color:#e0301e"></span>Warning area</span>
+        <span id="windLegend" hidden>Wind mph <span class="wscale"><i style="background:#3b82f6"></i><i style="background:#06b6d4"></i><i style="background:#10b981"></i><i style="background:#84cc16"></i><i style="background:#eab308"></i><i style="background:#f97316"></i><i style="background:#ef4444"></i><i style="background:#c026d3"></i></span> 0 → 40+</span>
+        <span id="stormCount" style="margin-left:auto"></span>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel today" id="today"><h2>Forecast</h2><div id="todayBody">Loading…</div>
+    <div class="keys" id="keys" hidden></div>
+    <details class="afd" id="afd" hidden><summary>Read the forecasters' discussion</summary><div id="afdBody"></div></details>
+  </section>
+
+  <div class="row2">
+    <section class="panel"><details class="fold" id="hourlyFold">
+      <summary><h2>Next 24 hours</h2><span class="glance" id="hourlyGlance">Loading…</span><span class="chev">▸</span></summary>
+      <div class="hourly" id="hourly"></div>
+    </details></section>
+    <section class="panel"><h2>7-day forecast</h2><div class="daily" id="daily">Loading…</div></section>
+  </div>
+
+  <footer>
+    Forecasts, observations and alerts: <a href="https://www.weather.gov/" target="_blank">National Weather Service</a> ·
+    Radar: <a href="https://mesonet.agron.iastate.edu/" target="_blank">Iowa Environmental Mesonet</a> (NEXRAD composite) ·
+    Map: Esri, HERE, Garmin, USGS, © OpenStreetMap contributors
+  </footer>
+</div>
+
+<script>
+// ===================== CONFIG =====================
+const CONFIG = {
+  lat: 39.0997, lon: -94.5786,      // Kansas City, MO
+  radarZoom: 8,
+  radarFrames: 11,                   // 11 frames = last 50 minutes, 5 min apart
+  frameMs: 500,                      // speed of the radar loop
+  refreshMinutes: 10,                // re-pull forecast + radar this often
+  nearbyMiles: 20,                   // "nearby" in the storm count under the map
+  stormRangeKm: 5000,                // show storm tracks this far from home
+  warningStates: 'MO,KS',            // draw warning outlines for these states
+  smoothRadar: true,                 // soften the blocky radar pixels
+};
+// ==================================================
+
+const $ = id => document.getElementById(id);
+const NWS = 'https://api.weather.gov';
+const tz = 'America/Chicago';
+
+const cToF = c => c == null ? null : c * 9 / 5 + 32;
+const kmhToMph = k => k == null ? null : k / 1.609344;
+const round = n => n == null ? '—' : Math.round(n);
+const fmtTime = (d, opts) => new Date(d).toLocaleString('en-US', { timeZone: tz, ...opts });
+const compass = deg => deg == null ? '' :
+  ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(deg / 22.5) % 16];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+
+function icon(text, isDay = true) {
+  const t = (text || '').toLowerCase();
+  if (/thunder|t-storm/.test(t)) return '⛈️';
+  if (/snow|flurr|blizzard/.test(t)) return /rain|sleet|mix/.test(t) ? '🌨️' : '❄️';
+  if (/sleet|freezing|ice/.test(t)) return '🧊';
+  if (/rain|shower|drizzle/.test(t)) return /slight|chance|isolated|scattered/.test(t) ? '🌦️' : '🌧️';
+  if (/fog|haze|smoke|mist/.test(t)) return '🌫️';
+  if (/wind|breezy|blustery/.test(t)) return '💨';
+  if (/mostly cloudy|overcast|^cloudy/.test(t)) return '☁️';
+  if (/partly|mostly sunny|mostly clear|few clouds/.test(t)) return isDay ? '⛅' : '☁️';
+  if (/sunny|clear|fair/.test(t)) return isDay ? '☀️' : '🌙';
+  return isDay ? '🌤️' : '🌙';
+}
+
+async function getJSON(url) {
+  const r = await fetch(url, { headers: { Accept: 'application/geo+json' } });
+  if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`);
+  return r.json();
+}
+
+// ---------- Sunrise / sunset (NOAA approximation) ----------
+// Keyed on the LOCAL calendar date, so evenings (already "tomorrow" in UTC) still get today's times.
+function localYMD(t) {   // [year, month, day] in Kansas City time, independent of how the browser formats dates
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(new Date(t));
+  const get = type => +parts.find(x => x.type === type).value;
+  return [get('year'), get('month'), get('day')];
+}
+function sunTimes([y, m, dd], lat, lon) {
+  const rad = Math.PI / 180, utcMid = Date.UTC(y, m - 1, dd), day = (utcMid - Date.UTC(y, 0, 0)) / 864e5;
+  const g = 2 * Math.PI / 365 * (day - 1);
+  const eq = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const ha = Math.acos(Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(decl)) - Math.tan(lat * rad) * Math.tan(decl)) / rad;
+  const toDate = mins => new Date(utcMid + mins * 60000);
+  return { rise: toDate(720 - 4 * (lon + ha) - eq), set: toDate(720 - 4 * (lon - ha) - eq) };
+}
+
+// Sun arc: sunrise on the left, sunset on the right, the sun sitting where it is in the sky right now.
+function sunArc() {
+  const now = Date.now(), t = { hour: 'numeric', minute: '2-digit' };
+  const today = sunTimes(localYMD(now), CONFIG.lat, CONFIG.lon);
+  const yest = sunTimes(localYMD(now - 864e5), CONFIG.lat, CONFIG.lon);
+  const tomorrow = sunTimes(localYMD(now + 864e5), CONFIG.lat, CONFIG.lon);
+  const { rise, set } = today, len = set - rise, delta = Math.round((len - (yest.set - yest.rise)) / 1000);
+  const dur = ms => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}h ${m % 60}m`; };
+  const day = now >= rise && now <= set, f = Math.min(1, Math.max(0, (now - rise) / len));
+  const W = 300, cx = 150, rx = 120, ry = 66, base = 84, x0 = cx - rx, x1 = cx + rx;
+  const th = Math.PI * (1 - f), sx = cx + rx * Math.cos(th), sy = base - ry * Math.sin(th);
+
+  let status;
+  if (day) status = `Sunset in ${dur(set - now)}`;
+  else if (now < rise) status = `Sunrise in ${dur(rise - now)}`;
+  else status = `Sunrise in ${dur(tomorrow.rise - now)}, at ${fmtTime(tomorrow.rise, t)}`;
+  const change = delta === 0 ? 'same as yesterday' :
+    `${delta > 0 ? '+' : '−'}${Math.floor(Math.abs(delta) / 60) ? Math.floor(Math.abs(delta) / 60) + 'm ' : ''}${Math.abs(delta) % 60}s vs. yest.`;
+
+  return `<svg class="sunarc" viewBox="0 0 ${W} 118" role="img" aria-label="Sunrise ${fmtTime(rise, t)}, sunset ${fmtTime(set, t)}">
+    <defs><linearGradient id="sunfill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffb070" stop-opacity=".45"/><stop offset="1" stop-color="#ffb070" stop-opacity="0"/></linearGradient></defs>
+    <path d="M${x0} ${base} A${rx} ${ry} 0 0 1 ${x1} ${base}" fill="none" stroke="#3a4a5a" stroke-width="2" stroke-dasharray="3 5"/>
+    ${day ? `<path d="M${x0} ${base} A${rx} ${ry} 0 0 1 ${sx.toFixed(1)} ${sy.toFixed(1)} L${sx.toFixed(1)} ${base} Z" fill="url(#sunfill)"/>
+             <path d="M${x0} ${base} A${rx} ${ry} 0 0 1 ${sx.toFixed(1)} ${sy.toFixed(1)}" fill="none" stroke="#ffb070" stroke-width="2.5"/>` : ''}
+    <line x1="10" y1="${base}" x2="${W - 10}" y2="${base}" stroke="#2a3744" stroke-width="1.5"/>
+    <circle cx="${x0}" cy="${base}" r="3.5" fill="#ffb070"/><circle cx="${x1}" cy="${base}" r="3.5" fill="#ff8a5c"/>
+    ${day ? `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="13" fill="#ffcf5c" opacity=".25"/>
+             <circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="7.5" fill="#ffcf5c"/>` : ''}
+    <text x="${x0}" y="${base + 20}" text-anchor="middle" class="sa-t">${fmtTime(rise, t)}</text>
+    <text x="${x0}" y="${base + 33}" text-anchor="middle" class="sa-k">Sunrise</text>
+    <text x="${x1}" y="${base + 20}" text-anchor="middle" class="sa-t">${fmtTime(set, t)}</text>
+    <text x="${x1}" y="${base + 33}" text-anchor="middle" class="sa-k">Sunset</text>
+    <text x="${cx}" y="${base - 30}" text-anchor="middle" class="sa-t">${status}</text>
+    <text x="${cx}" y="${base - 14}" text-anchor="middle" class="sa-k">${dur(len)} daylight · ${change}</text>
+  </svg>`;
+}
+
+// ---------- Weather ----------
+let points, weatherRetries = 0, weatherRetryTimer = 0;
+async function loadWeather() {
+  try {
+    points = points || (await getJSON(`${NWS}/points/${CONFIG.lat},${CONFIG.lon}`)).properties;
+    const rl = points.relativeLocation?.properties;
+    if (rl) { $('place').textContent = `${rl.city}, ${rl.state}`; document.title = `Weather · ${rl.city}`; }
+
+    const [hourly, daily, stations] = await Promise.all([
+      getJSON(points.forecastHourly), getJSON(points.forecast),
+      getJSON(points.observationStations + '?limit=1'),
+    ]);
+    const stationId = stations.features[0].properties.stationIdentifier;
+    const obs = (await getJSON(`${NWS}/stations/${stationId}/observations/latest`)).properties;
+
+    // Each section draws on its own, so one hiccup can't blank the rest of the page.
+    const safely = (name, fn) => { try { fn(); } catch (e) { console.error(name, e); problems.push(name); } };
+    const problems = [];
+    safely('current conditions', () => renderNow(obs, hourly.properties.periods[0], stations.features[0].properties.name));
+    loadPressureTrend(stationId).catch(e => console.warn('Pressure trend unavailable', e));
+    safely('24-hour forecast', () => renderHourly(hourly.properties.periods));
+    safely('7-day forecast', () => renderDaily(daily.properties.periods));
+    safely('forecast card', () => renderToday(daily.properties.periods));
+    loadDiscussion(points.gridId).catch(e => console.warn('Forecast discussion unavailable', e));
+    weatherRetries = 0;
+    $('updated').textContent = 'Updated ' + fmtTime(Date.now(), { hour: 'numeric', minute: '2-digit' });
+    if (problems.length) $('updated').innerHTML += ` <span class="err">(couldn't draw: ${esc(problems.join(', '))})</span>`;
+  } catch (e) {
+    console.error(e);
+    // The Weather Service has brief hiccups (busy servers, rate limits). Retry on its own: 30 s, 1 min, 2 min, then wait for the normal refresh.
+    const wait = [30, 60, 120][weatherRetries++];
+    $('updated').innerHTML = `<span class="err">Couldn't reach the Weather Service (${esc(e.message)}).` +
+      (wait ? ` Retrying in ${wait < 60 ? wait + ' sec' : wait / 60 + ' min'}…` : ' Will try again at the next refresh.') + '</span>';
+    clearTimeout(weatherRetryTimer);
+    if (wait) weatherRetryTimer = setTimeout(loadWeather, wait * 1000);
+    return;
+  }
+}
+
+function renderNow(o, firstHour, stationName) {
+  // Station readings can be missing; fall back to the current forecast hour.
+  let temp = cToF(o.temperature?.value), desc = o.textDescription;
+  if (temp == null) temp = firstHour.temperature;
+  if (!desc) desc = firstHour.shortForecast;
+  const feels = cToF(o.windChill?.value ?? o.heatIndex?.value) ?? temp;
+  const wind = kmhToMph(o.windSpeed?.value), gust = kmhToMph(o.windGust?.value);
+  const vis = o.visibility?.value != null ? o.visibility.value / 1609.344 : null;
+  const pres = o.barometricPressure?.value != null ? o.barometricPressure.value / 3386.39 : null;
+  const { rise, set } = sunTimes(localYMD(Date.now()), CONFIG.lat, CONFIG.lon);
+  const t = { hour: 'numeric', minute: '2-digit' };
+  const isDay = Date.now() > rise && Date.now() < set;
+
+  $('now').innerHTML = `
+    <h2>What it feels like right now</h2>
+    <div class="big"><div class="icon">${icon(desc, isDay)}</div><div class="temp" title="Feels like">${round(feels)}°</div><div class="actual">actual<br><b>${round(temp)}°</b></div></div>
+    <div class="desc">${esc(desc)}</div>
+    <div class="stats">
+      <div class="stat"><div class="k">Wind</div><div class="v">${wind == null ? firstHour.windSpeed : round(wind) + ' mph'} ${compass(o.windDirection?.value) || firstHour.windDirection || ''}${gust ? `, gusts ${round(gust)}` : ''}</div></div>
+      <div class="stat"><div class="k">Humidity</div><div class="v">${round(o.relativeHumidity?.value)}%</div></div>
+      <div class="stat"><div class="k">Dew point</div><div class="v">${round(cToF(o.dewpoint?.value))}°</div></div>
+      <div class="stat"><div class="k">Rain chance (this hr)</div><div class="v">${firstHour.probabilityOfPrecipitation?.value ?? 0}%</div></div>
+      <div class="stat"><div class="k">Visibility</div><div class="v">${vis == null ? '—' : round(vis) + ' mi'}</div></div>
+      <div class="stat"><div class="k">Pressure</div><div class="v">${pres == null ? '—' : pres.toFixed(2) + ' in'} <span id="presTrend" class="trend"></span></div></div>
+    </div>
+    ${sunArc()}
+    <div class="sun">Observed at ${esc(stationName)}, ${o.timestamp ? fmtTime(o.timestamp, t) : '—'}</div>`;
+}
+
+// Barometer trend: compare the latest reading with the one about 3 hours earlier (the standard weather-station window).
+async function loadPressureTrend(stationId) {
+  const feats = (await getJSON(`${NWS}/stations/${stationId}/observations?limit=40`)).features
+    .map(f => ({ t: new Date(f.properties.timestamp).getTime(), p: f.properties.barometricPressure?.value }))
+    .filter(o => o.p != null).sort((a, b) => b.t - a.t);
+  if (feats.length < 2) return;
+  const now = feats[0], target = now.t - 3 * 3600e3;
+  const then = feats.reduce((best, o) => Math.abs(o.t - target) < Math.abs(best.t - target) ? o : best);
+  const hrs = (now.t - then.t) / 3600e3;
+  if (hrs < 2) return;                                   // not enough history to call a trend
+  const change = (now.p - then.p) / 3386.39 * (3 / hrs);  // inches of mercury per 3 hours
+  const [arrow, word] = change >= 0.06 ? ['⇈', 'rising fast'] : change >= 0.02 ? ['↑', 'rising']
+    : change <= -0.06 ? ['⇊', 'falling fast'] : change <= -0.02 ? ['↓', 'falling'] : ['→', 'steady'];
+  const el = $('presTrend');
+  el.textContent = `${arrow} ${word}`;
+  el.className = 'trend ' + (change <= -0.02 ? 'down' : change >= 0.02 ? 'up' : '');
+  el.title = `${change >= 0 ? '+' : ''}${change.toFixed(2)} in over the last 3 hours` +
+    (change <= -0.06 ? ' — falling fast usually means stormy or windy weather is on the way' :
+     change >= 0.06 ? ' — rising fast usually means clearing and wind' :
+     change <= -0.02 ? ' — falling pressure often means clouds or precipitation ahead' :
+     change >= 0.02 ? ' — rising pressure usually means fair, settling weather' : '');
+}
+
+function renderHourly(periods) {
+  const next = periods.slice(0, 24), temps = next.map(p => p.temperature);
+  const maxPop = Math.max(0, ...next.map(p => p.probabilityOfPrecipitation?.value || 0));
+  const wettest = next.find(p => (p.probabilityOfPrecipitation?.value || 0) === maxPop);
+  $('hourlyGlance').textContent = `${Math.min(...temps)}° to ${Math.max(...temps)}° · ` +
+    (maxPop >= 20 ? `💧 up to ${maxPop}% around ${fmtTime(wettest.startTime, { weekday: 'short', hour: 'numeric' })}` : 'No rain to speak of');
+  $('hourly').innerHTML = periods.slice(0, 24).map((p, i) => {
+    const pop = p.probabilityOfPrecipitation?.value;
+    return `<div class="hr${p.isDaytime ? '' : ' night'}">
+      <div class="t">${i === 0 ? 'Now' : fmtTime(p.startTime, { hour: 'numeric' })}</div>
+      <div class="i" title="${esc(p.shortForecast)}">${icon(p.shortForecast, p.isDaytime)}</div>
+      <div class="d">${p.temperature}°</div>
+      <div class="p">${pop ? '💧' + pop + '%' : ''}</div></div>`;
+  }).join('');
+}
+
+function renderDaily(periods) {
+  // Pair each daytime period with the night after it. If the list starts at night, show "Tonight" alone.
+  const rows = [];
+  let i = 0;
+  if (periods.length && !periods[0].isDaytime) { rows.push({ night: periods[0] }); i = 1; }
+  for (; i < periods.length && rows.length < 7; i += 2) rows.push({ day: periods[i], night: periods[i + 1] });
+
+  $('daily').innerHTML = rows.map(({ day, night }) => {
+    const main = day || night;
+    const pop = Math.max(day?.probabilityOfPrecipitation?.value || 0, night?.probabilityOfPrecipitation?.value || 0);
+    const detail = [day && `<b>${esc(day.name)}:</b> ${esc(day.detailedForecast)}`,
+                    night && `<b>${esc(night.name)}:</b> ${esc(night.detailedForecast)}`].filter(Boolean).join('<br><br>');
+    return `<div class="day">
+      <div class="n">${esc(day ? day.name.replace(/ Night$/, '') : main.name)}</div>
+      <div class="i">${icon(main.shortForecast, main.isDaytime)}</div>
+      <div class="s">${esc(main.shortForecast)}</div>
+      <div class="p">${pop ? '💧' + pop + '%' : ''}</div>
+      <div class="hl">${day ? `<span class="hi">${day.temperature}°</span>` : ''}${night ? `<span class="lo">${night.temperature}°</span>` : ''}</div>
+      <details><summary>Details</summary>${detail}</details>
+    </div>`;
+  }).join('');
+}
+
+function renderToday(periods) {
+  $('todayBody').innerHTML = '<div class="periods">' + periods.slice(0, 2).map(p =>
+    `<div><div class="pname">${icon(p.shortForecast, p.isDaytime)} ${esc(p.name)}</div><div class="ptext">${esc(p.detailedForecast)}</div></div>`
+  ).join('') + '</div>';
+}
+
+// The Weather Service office's Area Forecast Discussion: plain text, hard-wrapped, split into ".SECTION..." blocks.
+async function loadDiscussion(office) {
+  const list = await getJSON(`${NWS}/products/types/AFD/locations/${office}`);
+  const latest = list['@graph']?.[0];
+  if (!latest) return;
+  const text = (await getJSON(`${NWS}/products/${latest.id}`)).productText.split('$$')[0];
+  const sections = text.split(/\n&&\s*\n/).map(block => {
+    const m = block.match(/^\s*[\s\S]*?\n?\.([A-Z0-9 /\-]+?)\.\.\.\s*\n?([\s\S]*)$/);
+    return m && { title: m[1].trim(), body: m[2].trim() };
+  }).filter(Boolean);
+  const paras = body => body.split(/\n\s*\n/).map(p => p.replace(/\s*\n\s*/g, ' ').trim()).filter(Boolean);
+  const issued = fmtTime(latest.issuanceTime, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+
+  const key = sections.find(s => /KEY MESSAGES/i.test(s.title));
+  if (key) {
+    $('keys').innerHTML = `<div class="lbl">Forecasters' highlights · ${issued}</div><ul>` +
+      paras(key.body).map(p => `<li>${esc(p.replace(/^-\s*/, ''))}</li>`).join('') + '</ul>';
+    $('keys').hidden = false;
+  }
+  $('afdBody').innerHTML = `<p class="lbl">NWS ${esc(office)} office · issued ${issued}</p>` +
+    sections.filter(s => s !== key).map(s =>
+      `<h3>${esc(s.title.toLowerCase())}</h3>` + paras(s.body).map(p => `<p>${esc(p)}</p>`).join('')).join('');
+  $('afd').hidden = false;
+}
+
+// Alerts follow the device, without nagging: the page never pops a location prompt on its own.
+// It uses live location only if the browser already granted it; otherwise the last spot the 📍 button found; otherwise home.
+function savedLocation() {
+  try { return JSON.parse(localStorage.getItem('lastLocation')); } catch { return null; }
+}
+function saveLocation(lat, lon) {
+  try { localStorage.setItem('lastLocation', JSON.stringify({ lat: +lat.toFixed(4), lon: +lon.toFixed(4) })); } catch {}
+}
+async function deviceLocation() {
+  let granted = false;
+  try { granted = (await navigator.permissions.query({ name: 'geolocation' })).state === 'granted'; } catch {}
+  if (!granted || !navigator.geolocation) return savedLocation();
+  return new Promise(resolve => navigator.geolocation.getCurrentPosition(
+    p => { saveLocation(p.coords.latitude, p.coords.longitude); resolve(savedLocation()); },
+    () => resolve(savedLocation()), { enableHighAccuracy: false, timeout: 10000, maximumAge: 10 * 60000 }));
+}
+async function loadAlerts() {
+  const here = await deviceLocation();
+  const { lat, lon } = here || CONFIG;
+  const data = await getJSON(`${NWS}/alerts/active?point=${lat},${lon}`);
+  renderAlerts(data.features, here ? 'your location' : 'Kansas City (tap 📍 on the map to use your location)');
+}
+
+function renderAlerts(features, where) {
+  $('alerts').innerHTML = features.map(f => {
+    const a = f.properties;
+    const watch = /watch|advisory|statement/i.test(a.event) && !/warning/i.test(a.event);
+    const until = a.ends || a.expires;
+    return `<details class="alert ${watch ? 'watch' : ''}">
+      <summary>⚠️ ${esc(a.event)}<span class="sub">${until ? 'until ' + fmtTime(until, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + ' · ' : ''}for ${esc(where)}</span></summary>
+      <pre>${esc(a.headline)}\n\n${esc(a.description)}${a.instruction ? '\n\n' + esc(a.instruction) : ''}</pre>
+    </details>`;
+  }).join('');
+}
+
+// ---------- Radar ----------
+const map = L.map('map', { zoomControl: true, attributionControl: false }).setView([CONFIG.lat, CONFIG.lon], CONFIG.radarZoom);
+map.createPane('radarPane'); map.getPane('radarPane').style.zIndex = 300; map.getPane('radarPane').style.pointerEvents = 'none';
+function smoothRadar() {   // blur the whole radar pane at once, so tile edges don't show seams
+  const px = CONFIG.smoothRadar ? Math.min(4, Math.max(0.4, (map.getZoom() - 6) * 0.6)) : 0;
+  map.getPane('radarPane').style.filter = px ? `blur(${px.toFixed(1)}px)` : '';
+}
+map.on('zoomend', smoothRadar); smoothRadar();
+map.createPane('labels'); map.getPane('labels').style.zIndex = 450; map.getPane('labels').style.pointerEvents = 'none';
+// ---- Map styles (all free Esri basemaps, no key). Labels sit ABOVE the radar where the style has a separate label layer.
+const esri = (svc, opts = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 16, ...opts });
+const STYLES = {
+  'Light gray': L.layerGroup([esri('Canvas/World_Light_Gray_Base'), esri('Canvas/World_Light_Gray_Reference', { pane: 'labels' })]),
+  'Dark gray':  L.layerGroup([esri('Canvas/World_Dark_Gray_Base'),  esri('Canvas/World_Dark_Gray_Reference',  { pane: 'labels' })]),
+  'Street':     esri('World_Street_Map'),
+  'Topographic': esri('World_Topo_Map'),
+  'Satellite':  L.layerGroup([esri('World_Imagery'), esri('Reference/World_Boundaries_and_Places', { pane: 'labels' })]),
+};
+const savedStyle = localStorage.getItem('mapStyle');
+(STYLES[savedStyle] || STYLES['Light gray']).addTo(map);
+const layersCtl = L.control.layers(STYLES, null, { position: 'topright', collapsed: true }).addTo(map);
+map.on('baselayerchange', e => localStorage.setItem('mapStyle', e.name));   // remember your pick
+
+// Redraw tiles whenever the map's box changes size (e.g. when the panel beside it fills in).
+new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+window.addEventListener('load', () => map.invalidateSize());
+L.circleMarker([CONFIG.lat, CONFIG.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#6cb6ff', fillOpacity: 1, pane: 'labels' }).addTo(map);
+
+// Google Maps-style "my location" button (bottom right).
+// Gray = not located yet · blue with a center dot = centered on you · blue outline = you've panned away (click to re-center).
+let me = null, meLayer = null, locateBtn = null;
+const setLocState = st => { locateBtn.className = 'locate-btn ' + st; };
+function locateMe() {
+  if (!navigator.geolocation) { locateBtn.title = 'Location not available in this browser'; return; }
+  setLocState('busy');
+  navigator.geolocation.getCurrentPosition(pos => {
+    me = [pos.coords.latitude, pos.coords.longitude];
+    saveLocation(me[0], me[1]);
+    loadAlerts().catch(() => {});   // re-check alerts for where you actually are
+    if (meLayer) map.removeLayer(meLayer);
+    meLayer = L.layerGroup([
+      L.circle(me, { radius: pos.coords.accuracy, color: '#1a73e8', weight: 1, opacity: .4, fillOpacity: .08, interactive: false }),
+      L.marker(me, { icon: L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }),
+                     interactive: false, zIndexOffset: 1000 }),
+    ]).addTo(map);
+    map.setView(me, Math.max(map.getZoom(), 11));
+    setLocState('active');
+  }, err => {
+    setLocState('');
+    $('stormCount').textContent = err.code === 1 ? 'Location blocked: allow it in your browser settings' : "Couldn't find your location";
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+}
+const LocateControl = L.Control.extend({
+  options: { position: 'bottomright' },
+  onAdd() {
+    const box = L.DomUtil.create('div', 'locate-ctl');
+    locateBtn = L.DomUtil.create('button', 'locate-btn', box);
+    locateBtn.type = 'button'; locateBtn.title = 'Show your location';
+    locateBtn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">' +
+      '<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/>' +
+      '<circle class="core" cx="12" cy="12" r="3.5" fill="currentColor"/>' +
+      '<path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    L.DomEvent.disableClickPropagation(box);
+    L.DomEvent.on(locateBtn, 'click', locateMe);
+    return box;
+  },
+});
+new LocateControl().addTo(map);
+map.on('dragstart', () => { if (locateBtn.classList.contains('active')) setLocState('moved'); });
+
+let frames = [], frameUrls = [], frameTimes = [], current = 0, playing = false, timer = null;  // starts paused on the newest frame
+
+async function loadRadar() {
+  let valid = new Date();
+  try {
+    const meta = await (await fetch('https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json?_=' + Date.now())).json();
+    valid = new Date(meta.meta.valid);
+  } catch (e) { console.warn('Radar timestamp unavailable', e); }
+
+  frames.forEach(l => l && map.removeLayer(l));
+  frames = []; frameUrls = []; frameTimes = [];
+  const bust = valid.getTime();
+  for (let k = CONFIG.radarFrames - 1; k >= 0; k--) {
+    const layerName = k === 0 ? 'nexrad-n0q-900913' : `nexrad-n0q-900913-m${String(k * 5).padStart(2, '0')}m`;
+    frameUrls.push(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/${layerName}/{z}/{x}/{y}.png?v=${bust}`);
+    frames.push(null);          // past frames download only when you play or scrub (kinder to the radar server)
+    frameTimes.push(new Date(valid - k * 5 * 60000));
+  }
+  $('scrub').max = frames.length - 1;
+  if (playing) frames.forEach((_, i) => ensureFrame(i));
+  showFrame(frames.length - 1);
+}
+
+function ensureFrame(i) {
+  if (!frames[i]) frames[i] = L.tileLayer(frameUrls[i],
+    { opacity: 0, maxZoom: 16, maxNativeZoom: 12, pane: 'radarPane' }).addTo(map);  // past 12, enlarge instead of fetching
+  return frames[i];
+}
+
+function showFrame(i) {
+  ensureFrame(i);
+  frames.forEach((l, k) => l && l.setOpacity(k === i ? 0.7 : 0));
+  current = i;
+  $('scrub').value = i;
+  const latest = i === frames.length - 1;
+  $('stamp').textContent = fmtTime(frameTimes[i], { hour: 'numeric', minute: '2-digit' }) + (latest ? ' (latest)' : '');
+}
+
+function tick() {
+  const last = frames.length - 1;
+  showFrame(current >= last ? 0 : current + 1);
+  timer = setTimeout(tick, current === last ? CONFIG.frameMs * 4 : CONFIG.frameMs);  // linger on the newest frame
+}
+const ICON_PLAY  = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 2.5v11l9.5-5.5z" fill="currentColor"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="1" fill="currentColor"/><rect x="9.5" y="2.5" width="3" height="11" rx="1" fill="currentColor"/></svg>';
+$('play').innerHTML = ICON_PLAY;
+function setPlaying(on) {
+  playing = on; clearTimeout(timer);
+  $('play').innerHTML = on ? ICON_PAUSE : ICON_PLAY;
+  $('play').title = on ? 'Pause' : 'Play the last 50 minutes';
+  if (on) { frames.forEach((_, i) => ensureFrame(i)); timer = setTimeout(tick, CONFIG.frameMs); }  // fetch the loop on first play
+}
+$('play').onclick = () => setPlaying(!playing);
+$('scrub').oninput = e => { setPlaying(false); showFrame(+e.target.value); };
+
+// ---------- Storm tracks + warning outlines ----------
+const warnLayer = L.layerGroup().addTo(map), stormLayer = L.layerGroup().addTo(map);
+const RAD = Math.PI / 180;
+function distKm(lat1, lon1, lat2, lon2) {
+  const a = Math.sin((lat2 - lat1) * RAD / 2) ** 2 + Math.cos(lat1 * RAD) * Math.cos(lat2 * RAD) * Math.sin((lon2 - lon1) * RAD / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(a));
+}
+function destination(lat, lon, bearing, km) {
+  const d = km / 6371, b = bearing * RAD, p1 = lat * RAD, l1 = lon * RAD;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
+  const l2 = l1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return [p2 / RAD, l2 / RAD];
+}
+
+// Storm cells tracked by NWS radars (NEXRAD storm tracking), republished by the Iowa Environmental Mesonet.
+async function loadStorms() {
+  const data = await (await fetch('https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?_=' + Date.now())).json();
+  stormLayer.clearLayers();
+  const cells = data.features.filter(f => {
+    const [lon, lat] = f.geometry.coordinates, p = f.properties;
+    return Date.now() - new Date(p.valid) < 20 * 60000 && distKm(CONFIG.lat, CONFIG.lon, lat, lon) <= CONFIG.stormRangeKm;
+  });
+  for (const f of cells) {
+    const [lon, lat] = f.geometry.coordinates, p = f.properties;
+    const tvs = p.tvs && p.tvs !== 'NONE';
+    const mesoRank = parseInt(p.meso, 10) || 0;          // circulation strength rank; 5+ counts as a mesocyclone
+    const rotation = mesoRank >= 5;
+    const hail = (p.poh || 0) >= 50 || (p.max_size || 0) >= 1;
+    const color = tvs ? '#b03ad6' : rotation ? '#e0301e' : hail ? '#ff8c1a' : '#2f6fd6';
+    const mph = (p.sknt || 0) * 1.15078, heading = ((p.drct || 0) + 180) % 360;  // drct = direction it's moving FROM
+
+    if (p.sknt > 0) {
+      const ticks = [15, 30, 45, 60].map(m => destination(lat, lon, heading, mph * 1.609344 * m / 60));
+      L.polyline([[lat, lon], ...ticks], { color, weight: 2.5, dashArray: '6 5', opacity: 0.9 }).addTo(stormLayer);
+      // Arrowhead at the 60-minute end, rotated to the direction of travel (Web Mercator keeps compass angles true on screen).
+      L.marker(ticks[3], { interactive: false, icon: L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9],
+        html: `<svg width="18" height="18" viewBox="0 0 18 18" style="transform: rotate(${heading}deg); overflow: visible">` +
+              `<path d="M9 1 L16 16 L9 12 L2 16 Z" fill="${color}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>` }) })
+        .addTo(stormLayer);
+      ticks.forEach((pt, i) => L.circleMarker(pt, { radius: i === 3 ? 9 : 3, opacity: i === 3 ? 0 : 1, fillOpacity: i === 3 ? 0 : 1, color, weight: 1, fillColor: '#fff' })
+        .bindTooltip(`+${(i + 1) * 15} min · ${fmtTime(new Date(p.valid).getTime() + (i + 1) * 15 * 60000, { hour: 'numeric', minute: '2-digit' })}`)
+        .addTo(stormLayer));
+    }
+    const flags = [tvs && '⚠️ Possible tornado signature', rotation && `🌀 Rotation (strength rank ${mesoRank})`,
+                   hail && `🧊 Hail ${p.poh}% likely${p.max_size ? `, up to ${p.max_size}"` : ''}`].filter(Boolean);
+    L.circleMarker([lat, lon], { radius: 7, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 })
+      .bindPopup(`<b>Storm ${esc(p.storm_id)}</b> <span style="color:#777">(${esc(p.nexrad)} radar)</span><br>
+        ${flags.length ? flags.join('<br>') + '<br>' : ''}
+        Moving ${compass(heading)} at ${Math.round(mph)} mph<br>
+        Strongest return: ${p.max_dbz} dBZ · Top: ${p.top != null ? Math.round(p.top * 1000).toLocaleString() + ' ft' : '—'}<br>
+        <span style="color:#777">As of ${fmtTime(p.valid, { hour: 'numeric', minute: '2-digit' })}</span>`)
+      .addTo(stormLayer);
+  }
+  // Count only storms close to you (last 📍 spot, else home); the map still draws everything in range.
+  const ref = savedLocation() || CONFIG, R = CONFIG.nearbyMiles;
+  const near = cells.filter(f => distKm(ref.lat, ref.lon, f.geometry.coordinates[1], f.geometry.coordinates[0]) <= R * 1.609344).length;
+  $('stormCount').textContent = (near ? `${near} storm${near > 1 ? 's' : ''} within ${R} mi` : `No storms within ${R} mi`) +
+    (cells.length ? ` · ${cells.length} on the map` : '');
+}
+
+const warnColor = ev => /tornado/i.test(ev) ? '#e0301e' : /severe thunderstorm/i.test(ev) ? '#ff8c1a'
+  : /flood/i.test(ev) ? '#1e9e4a' : /winter|snow|ice|blizzard/i.test(ev) ? '#3a7bd5' : '#8a5cd6';
+async function loadWarnings() {
+  const data = await getJSON(`${NWS}/alerts/active?area=${CONFIG.warningStates}`);
+  warnLayer.clearLayers();
+  data.features.filter(f => f.geometry).forEach(f => {
+    const a = f.properties, c = warnColor(a.event), until = a.ends || a.expires;
+    L.geoJSON(f, { style: { color: c, weight: 2.5, fillColor: c, fillOpacity: 0.08 } })
+      .bindPopup(`<b>${esc(a.event)}</b><br>${until ? 'Until ' + fmtTime(until, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + '<br>' : ''}
+        <span style="color:#777">${esc(a.areaDesc)}</span>`)
+      .addTo(warnLayer);
+  });
+}
+
+// ---------- Wind map (animated particles; data from Open-Meteo, free, no key) ----------
+// A coarse grid of current 10 m winds is fetched for the visible area, turned into an on-screen flow field,
+// and a few thousand particles drift along it, leaving fading trails colored by speed.
+map.createPane('windPane'); map.getPane('windPane').style.zIndex = 350; map.getPane('windPane').style.pointerEvents = 'none';
+const windCanvas = L.DomUtil.create('canvas', '', map.getPane('windPane'));
+const wctx = windCanvas.getContext('2d');
+const windToggle = L.layerGroup();                    // stand-in layer so "Wind" shows as a checkbox in the map-style menu
+layersCtl.addOverlay(windToggle, 'Wind');
+const WIND_STEPS = [5, 10, 15, 20, 25, 30, 40];
+const WIND_COLORS = ['#3b82f6', '#06b6d4', '#10b981', '#84cc16', '#eab308', '#f97316', '#ef4444', '#c026d3'];
+const CELL = 8, SPEED_PX = 0.09, MAX_AGE = 90;        // flow-field cell size, px per frame per mph, particle lifetime
+const wind = { on: false, grid: null, field: null, cols: 0, rows: 0, parts: [], raf: 0, moving: false, gridZoom: null, timer: 0 };
+
+async function fetchWind() {
+  const b = map.getBounds().pad(0.2), size = map.getSize();
+  const s = Math.max(-85, b.getSouth()), n = Math.min(85, b.getNorth()), w = Math.max(-180, b.getWest()), e = Math.min(180, b.getEast());
+  const nx = 12, ny = Math.max(6, Math.min(14, Math.round(12 * size.y / size.x)));
+  const lats = [], lons = [];
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    lats.push((s + (n - s) * j / (ny - 1)).toFixed(2)); lons.push((w + (e - w) * i / (nx - 1)).toFixed(2));
+  }
+  const url = `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}&current=wind_speed_10m,wind_direction_10m&wind_speed_unit=mph`;
+  let res = await (await fetch(url)).json();
+  if (!Array.isArray(res)) res = [res];
+  const u = [], v = [], spd = [];
+  res.forEach(r => {
+    const sp = r.current?.wind_speed_10m ?? 0, dir = (r.current?.wind_direction_10m ?? 0) * Math.PI / 180;  // dir = where it blows FROM
+    spd.push(sp); u.push(-sp * Math.sin(dir)); v.push(-sp * Math.cos(dir));
+  });
+  wind.grid = { s, n, w, e, nx, ny, u, v, spd };
+  wind.gridZoom = map.getZoom();
+  resetWindCanvas();
+}
+
+function sampleGrid(lat, lon) {
+  const g = wind.grid;
+  const fx = (lon - g.w) / (g.e - g.w) * (g.nx - 1), fy = (lat - g.s) / (g.n - g.s) * (g.ny - 1);
+  if (fx < 0 || fy < 0 || fx > g.nx - 1 || fy > g.ny - 1) return null;
+  const x0 = Math.min(Math.floor(fx), g.nx - 2), y0 = Math.min(Math.floor(fy), g.ny - 2), tx = fx - x0, ty = fy - y0;
+  const at = (arr, i, j) => arr[(y0 + j) * g.nx + x0 + i];
+  const lerp = arr => (at(arr, 0, 0) * (1 - tx) + at(arr, 1, 0) * tx) * (1 - ty) + (at(arr, 0, 1) * (1 - tx) + at(arr, 1, 1) * tx) * ty;
+  return [lerp(g.u), lerp(g.v), lerp(g.spd)];
+}
+
+function resetWindCanvas() {
+  if (!wind.on || !wind.grid) return;
+  const size = map.getSize(), dpr = window.devicePixelRatio || 1;
+  L.DomUtil.setPosition(windCanvas, map.containerPointToLayerPoint([0, 0]));
+  windCanvas.width = size.x * dpr; windCanvas.height = size.y * dpr;
+  windCanvas.style.width = size.x + 'px'; windCanvas.style.height = size.y + 'px';
+  wctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // Screen-space flow field: px-per-frame movement for every CELL x CELL block of the map.
+  wind.cols = Math.ceil(size.x / CELL) + 1; wind.rows = Math.ceil(size.y / CELL) + 1;
+  wind.field = new Array(wind.cols * wind.rows);
+  for (let r = 0; r < wind.rows; r++) for (let c = 0; c < wind.cols; c++) {
+    const ll = map.containerPointToLatLng([c * CELL, r * CELL]), smp = sampleGrid(ll.lat, ll.lng);
+    wind.field[r * wind.cols + c] = smp && [smp[0] * SPEED_PX, -smp[1] * SPEED_PX, smp[2]];
+  }
+  const count = Math.min(3000, Math.round(size.x * size.y / 700));
+  wind.parts = Array.from({ length: count }, () => spawn(size, true));
+  wind.moving = false;
+}
+function spawn(size, randomAge) {
+  return { x: Math.random() * size.x, y: Math.random() * size.y, age: randomAge ? Math.floor(Math.random() * MAX_AGE) : 0 };
+}
+
+function windFrame() {
+  wind.raf = requestAnimationFrame(windFrame);
+  if (!wind.field || wind.moving || document.hidden) return;
+  const size = map.getSize();
+  wctx.globalCompositeOperation = 'destination-in';         // fade old trails
+  wctx.fillStyle = 'rgba(0,0,0,0.92)'; wctx.fillRect(0, 0, size.x, size.y);
+  wctx.globalCompositeOperation = 'source-over';
+  const buckets = WIND_COLORS.map(() => []);
+  for (const p of wind.parts) {
+    const f = wind.field[Math.round(p.y / CELL) * wind.cols + Math.round(p.x / CELL)];
+    if (!f || ++p.age > MAX_AGE || p.x < 0 || p.y < 0 || p.x > size.x || p.y > size.y) { Object.assign(p, spawn(size, false)); continue; }
+    const nx = p.x + f[0], ny = p.y + f[1];
+    let k = 0; while (k < WIND_STEPS.length && f[2] >= WIND_STEPS[k]) k++;
+    buckets[k].push(p.x, p.y, nx, ny);
+    p.x = nx; p.y = ny;
+  }
+  wctx.lineWidth = 1.6; wctx.lineCap = 'round';
+  buckets.forEach((seg, k) => {
+    if (!seg.length) return;
+    wctx.strokeStyle = WIND_COLORS[k]; wctx.beginPath();
+    for (let i = 0; i < seg.length; i += 4) { wctx.moveTo(seg[i], seg[i + 1]); wctx.lineTo(seg[i + 2], seg[i + 3]); }
+    wctx.stroke();
+  });
+}
+
+function startWind() {
+  wind.on = true; $('windLegend').hidden = false;
+  try { localStorage.setItem('windOn', '1'); } catch {}
+  windCanvas.style.display = '';
+  fetchWind().catch(e => console.warn('Wind unavailable', e));
+  if (!wind.raf) windFrame();
+}
+function stopWind() {
+  wind.on = false; $('windLegend').hidden = true;
+  try { localStorage.removeItem('windOn'); } catch {}
+  cancelAnimationFrame(wind.raf); wind.raf = 0;
+  windCanvas.style.display = 'none';
+}
+map.on('overlayadd', e => { if (e.layer === windToggle) startWind(); });
+map.on('overlayremove', e => { if (e.layer === windToggle) stopWind(); });
+map.on('movestart zoomstart', () => { if (!wind.on) return; wind.moving = true; wctx.clearRect(0, 0, windCanvas.width, windCanvas.height); });
+map.on('moveend', () => {
+  if (!wind.on) return;
+  clearTimeout(wind.timer);
+  wind.timer = setTimeout(() => {
+    const g = wind.grid, b = map.getBounds();
+    const covered = g && b.getSouth() >= g.s && b.getNorth() <= g.n && b.getWest() >= g.w && b.getEast() <= g.e
+                      && Math.abs(map.getZoom() - wind.gridZoom) < 2;
+    if (covered) resetWindCanvas();                          // same data, new view: no new download
+    else fetchWind().catch(e => console.warn('Wind unavailable', e));
+  }, 350);
+});
+try { if (localStorage.getItem('windOn')) { windToggle.addTo(map); startWind(); } } catch {}
+
+// ---------- Go ----------
+async function refreshAll() {
+  await Promise.all([loadWeather(), loadRadar(),
+    loadAlerts().catch(e => console.warn('Alerts unavailable', e)),
+    loadStorms().catch(e => { console.warn('Storm tracks unavailable', e); $('stormCount').textContent = 'Storm tracks unavailable'; }),
+    loadWarnings().catch(e => console.warn('Warning outlines unavailable', e)),
+    wind.on ? fetchWind().catch(e => console.warn('Wind unavailable', e)) : null]);
+}
+$('refresh').onclick = () => { lastRefresh = Date.now(); refreshAll(); };
+refreshAll();
+// Auto-refresh only while the tab is visible; catch up as soon as you come back to it.
+let lastRefresh = Date.now();
+const refreshIfDue = () => {
+  if (document.hidden || Date.now() - lastRefresh < CONFIG.refreshMinutes * 60000) return;
+  lastRefresh = Date.now(); refreshAll();
+};
+setInterval(refreshIfDue, 60000);
+document.addEventListener('visibilitychange', refreshIfDue);
+</script>
+</body>
+</html>
