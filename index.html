@@ -304,6 +304,23 @@ function sunArc() {
 
 // ---------- Weather ----------
 let points, weatherRetries = 0, weatherRetryTimer = 0;
+
+// Closest station first. If its latest report is stale (over 90 min) or has no temperature,
+// fall back to the next-closest, up to five. If none are good, use the closest anyway.
+async function nearestFreshObs(stations) {
+  const fresh = o => o && o.temperature?.value != null && Date.now() - new Date(o.timestamp) < 90 * 60000;
+  let first = null;
+  for (const [i, s] of stations.entries()) {
+    const sp = s.properties;
+    let obs = null;
+    try { obs = (await getJSON(`${NWS}/stations/${sp.stationIdentifier}/observations/latest`)).properties; } catch {}
+    const pick = { stationId: sp.stationIdentifier, stationName: sp.name, obs };
+    if (!first) first = pick;
+    if (fresh(obs)) return { ...pick, note: i ? `(the closest station, ${stations[0].properties.name}, hasn't reported recently)` : '' };
+  }
+  if (!first.obs) throw new Error('no station reports available');
+  return { ...first, note: '' };
+}
 async function loadWeather() {
   try {
     points = points || (await getJSON(`${NWS}/points/${CONFIG.lat},${CONFIG.lon}`)).properties;
@@ -313,15 +330,14 @@ async function loadWeather() {
 
     const [hourly, daily, stations] = await Promise.all([
       getJSON(points.forecastHourly), getJSON(points.forecast),
-      getJSON(points.observationStations + '?limit=1'),
+      getJSON(points.observationStations + '?limit=5'),
     ]);
-    const stationId = stations.features[0].properties.stationIdentifier;
-    const obs = (await getJSON(`${NWS}/stations/${stationId}/observations/latest`)).properties;
+    const { stationId, stationName, obs, note } = await nearestFreshObs(stations.features);
 
     // Each section draws on its own, so one hiccup can't blank the rest of the page.
     const safely = (name, fn) => { try { fn(); } catch (e) { console.error(name, e); problems.push(name); } };
     const problems = [];
-    safely('current conditions', () => renderNow(obs, hourly.properties.periods[0], stations.features[0].properties.name));
+    safely('current conditions', () => renderNow(obs, hourly.properties.periods[0], stationName, note));
     loadPressureTrend(stationId).catch(e => console.warn('Pressure trend unavailable', e));
     safely('24-hour forecast', () => renderHourly(hourly.properties.periods));
     safely('7-day forecast', () => renderDaily(daily.properties.periods));
@@ -342,7 +358,7 @@ async function loadWeather() {
   }
 }
 
-function renderNow(o, firstHour, stationName) {
+function renderNow(o, firstHour, stationName, note) {
   // Station readings can be missing; fall back to the current forecast hour.
   let temp = cToF(o.temperature?.value), desc = o.textDescription;
   if (temp == null) temp = firstHour.temperature;
@@ -368,7 +384,7 @@ function renderNow(o, firstHour, stationName) {
       <div class="stat"><div class="k">Pressure</div><div class="v">${pres == null ? '—' : pres.toFixed(2) + ' in'} <span id="presTrend" class="trend"></span></div></div>
     </div>
     ${sunArc()}
-    <div class="sun">Observed at ${esc(stationName)}, ${o.timestamp ? fmtTime(o.timestamp, t) : '—'}</div>`;
+    <div class="sun">Observed at ${esc(stationName)}, ${o.timestamp ? fmtTime(o.timestamp, t) : '—'}${note ? `<br>${esc(note)}` : ''}</div>`;
 }
 
 // Barometer trend: compare the latest reading with the one about 3 hours earlier (the standard weather-station window).
