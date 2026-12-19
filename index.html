@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Weather · Kansas City</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
@@ -17,8 +19,13 @@
   body { margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
   .wrap { max-width: 1200px; margin: 0 auto; padding: 20px; }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
   header h1 { margin: 0; font-size: 22px; font-weight: 600; }
+  .place { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .icon-btn.round { width: 32px; height: 32px; border-radius: 50%; }
+  .icon-btn.busy { animation: blink 1s infinite; }
+  .link-btn { background: none; border: 0; padding: 0; color: var(--accent); font-size: 13px; cursor: pointer; }
+  .link-btn:hover { text-decoration: underline; }
   header .meta { color: var(--muted); font-size: 13px; }
   button { background: var(--panel2); color: var(--text); border: 1px solid var(--line);
     border-radius: 8px; padding: 6px 12px; font: inherit; cursor: pointer; }
@@ -136,7 +143,11 @@
 <body>
 <div class="wrap">
   <header>
-    <h1 id="place">Kansas City, MO</h1>
+    <div class="place">
+      <h1 id="place">Kansas City, MO</h1>
+      <button id="hereBtn" class="icon-btn round" type="button" title="Show weather for where I am now"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <button id="homeBtn" class="link-btn" type="button" hidden>Back to Kansas City</button>
+    </div>
     <div class="meta"><span id="updated">Loading…</span> &nbsp; <button id="refresh">Refresh</button></div>
   </header>
 
@@ -200,10 +211,13 @@ const CONFIG = {
   smoothRadar: true,                 // soften the blocky radar pixels
 };
 // ==================================================
+const HOME = { lat: CONFIG.lat, lon: CONFIG.lon };
+// The header's location button can point the whole page somewhere else; remember that between visits.
+try { const a = JSON.parse(localStorage.getItem('activeLocation')); if (a && a.lat) { CONFIG.lat = a.lat; CONFIG.lon = a.lon; } } catch {}
 
 const $ = id => document.getElementById(id);
 const NWS = 'https://api.weather.gov';
-const tz = 'America/Chicago';
+let tz = 'America/Chicago';   // switches to the local time zone of wherever the page is set to
 
 const cToF = c => c == null ? null : c * 9 / 5 + 32;
 const kmhToMph = k => k == null ? null : k / 1.609344;
@@ -295,6 +309,7 @@ async function loadWeather() {
     points = points || (await getJSON(`${NWS}/points/${CONFIG.lat},${CONFIG.lon}`)).properties;
     const rl = points.relativeLocation?.properties;
     if (rl) { $('place').textContent = `${rl.city}, ${rl.state}`; document.title = `Weather · ${rl.city}`; }
+    if (points.timeZone) tz = points.timeZone;
 
     const [hourly, daily, stations] = await Promise.all([
       getJSON(points.forecastHourly), getJSON(points.forecast),
@@ -510,7 +525,7 @@ map.on('baselayerchange', e => localStorage.setItem('mapStyle', e.name));   // r
 // Redraw tiles whenever the map's box changes size (e.g. when the panel beside it fills in).
 new ResizeObserver(() => map.invalidateSize()).observe($('map'));
 window.addEventListener('load', () => map.invalidateSize());
-L.circleMarker([CONFIG.lat, CONFIG.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#6cb6ff', fillOpacity: 1, pane: 'labels' }).addTo(map);
+const homeMarker = L.circleMarker([CONFIG.lat, CONFIG.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#6cb6ff', fillOpacity: 1, pane: 'labels' }).addTo(map);
 
 // Google Maps-style "my location" button (bottom right).
 // Gray = not located yet · blue with a center dot = centered on you · blue outline = you've panned away (click to re-center).
@@ -802,6 +817,33 @@ map.on('moveend', () => {
   }, 350);
 });
 try { if (localStorage.getItem('windOn')) { windToggle.addTo(map); startWind(); } } catch {}
+
+// ---------- Header location button: point the whole page (forecast, sun, map, alerts) at where you are ----------
+const atHome = () => CONFIG.lat === HOME.lat && CONFIG.lon === HOME.lon;
+function setActiveLocation(lat, lon) {
+  CONFIG.lat = +lat.toFixed(4); CONFIG.lon = +lon.toFixed(4);
+  try { atHome() ? localStorage.removeItem('activeLocation') : localStorage.setItem('activeLocation', JSON.stringify({ lat: CONFIG.lat, lon: CONFIG.lon })); } catch {}
+  points = null;                                  // forces a fresh Weather Service lookup for the new spot
+  $('homeBtn').hidden = atHome();
+  $('place').textContent = 'Finding the forecast…';
+  homeMarker.setLatLng([CONFIG.lat, CONFIG.lon]);
+  map.setView([CONFIG.lat, CONFIG.lon], Math.max(map.getZoom(), CONFIG.radarZoom));
+  lastRefresh = Date.now(); refreshAll();
+}
+$('homeBtn').hidden = atHome();
+$('homeBtn').onclick = () => { tz = 'America/Chicago'; setActiveLocation(HOME.lat, HOME.lon); };
+$('hereBtn').onclick = () => {
+  if (!navigator.geolocation) return;
+  const btn = $('hereBtn'); btn.classList.add('busy');
+  navigator.geolocation.getCurrentPosition(pos => {
+    btn.classList.remove('busy');
+    saveLocation(pos.coords.latitude, pos.coords.longitude);
+    setActiveLocation(pos.coords.latitude, pos.coords.longitude);
+  }, err => {
+    btn.classList.remove('busy');
+    $('updated').innerHTML = `<span class="err">${err.code === 1 ? 'Location is blocked: allow it in your browser settings' : "Couldn't find your location"}</span>`;
+  }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 5 * 60000 });
+};
 
 // ---------- Go ----------
 async function refreshAll() {
