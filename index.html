@@ -68,7 +68,22 @@
 
   .radar { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
   .radar .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-  .radar .bar h2 { margin: 0; flex: 1; }
+  .radar .bar .spacer { flex: 1; }
+  .radar { margin-top: 16px; }
+  .radar > details > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 14px 16px; }
+  .radar > details > summary::-webkit-details-marker { display: none; }
+  .radar > details > summary h2 { margin: 0; }
+  .radar > details > summary .mapicon { width: 34px; height: 34px; border-radius: 9px; background: var(--panel2); border: 1px solid var(--line);
+    display: grid; place-items: center; color: var(--accent); flex: none; }
+  .radar > details > summary:hover .mapicon { border-color: var(--accent); }
+  .radar > details > summary .glance { color: var(--text); font-size: 14px; flex: 1; }
+  .radar > details > summary .hint { color: var(--muted); font-size: 13px; }
+  .radar > details[open] > summary .hint { display: none; }
+  @media (max-width: 600px) { .radar > details > summary .hint { display: none; } }
+  .radar > details > summary .chev { color: var(--muted); transition: transform .15s; }
+  .radar > details[open] > summary .chev { transform: rotate(90deg); }
+  .radar > details[open] > summary { border-bottom: 1px solid var(--line); }
+  .radar .body { display: flex; flex-direction: column; }
   .radar .bar input[type=range] { flex: 1 1 90px; max-width: 160px; min-width: 70px; accent-color: var(--accent); }
   .radar .stamp { font-variant-numeric: tabular-nums; color: var(--text); font-size: 13px; text-align: right; white-space: nowrap; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 14px; border-top: 1px solid var(--line);
@@ -99,6 +114,10 @@
   .leaflet-container { font: inherit; }
 
   .hourly { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; margin-top: 12px; }
+  @media (max-width: 600px) {   /* phones: one swipeable row instead of a tall stack */
+    .hourly { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
+    .hourly .hr { flex: 0 0 62px; scroll-snap-align: start; }
+  }
   .hr { background: var(--panel2); border-radius: 10px; padding: 8px 4px; text-align: center; }
   .hr.night { background: #141b23; }
   details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 12px; }
@@ -161,26 +180,38 @@
   <div class="grid">
     <section class="panel now" id="now"><h2>What it feels like right now</h2><div class="muted">Loading…</div></section>
 
-    <section class="panel radar">
-      <div class="bar">
-        <h2>Radar</h2>
-        <button id="play" class="icon-btn" title="Play the last 50 minutes"></button>
-        <input type="range" id="scrub" min="0" max="10" value="10">
-        <span class="stamp" id="stamp">—</span>
-      </div>
-      <div id="map"></div>
-      <div class="legend">
-        <span><span class="dot" style="background:#2f6fd6"></span>Storm cell</span>
-        <span><span class="dot" style="background:#ff8c1a"></span>Likely hail</span>
-        <span><span class="dot" style="background:#e0301e"></span>Rotation</span>
-        <span><span class="dot" style="background:#b03ad6"></span>Possible tornado</span>
-        <span>- - ▶ path (arrow = where it's headed), ticks every 15 min</span>
-        <span><span class="box" style="border-color:#e0301e"></span>Warning area</span>
-        <span id="windLegend" hidden>Wind mph <span class="wscale"><i style="background:#3b82f6"></i><i style="background:#06b6d4"></i><i style="background:#10b981"></i><i style="background:#84cc16"></i><i style="background:#eab308"></i><i style="background:#f97316"></i><i style="background:#ef4444"></i><i style="background:#c026d3"></i></span> 0 → 40+</span>
-        <span id="stormCount" style="margin-left:auto"></span>
-      </div>
-    </section>
+    <section class="panel"><details class="fold" id="hourlyFold" open>
+      <summary><h2>Next 24 hours</h2><span class="glance" id="hourlyGlance">Loading…</span><span class="chev">▸</span></summary>
+      <div class="hourly" id="hourly"></div>
+    </details></section>
   </div>
+
+  <section class="panel radar"><details id="radarFold">
+    <summary>
+      <span class="mapicon"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5V4l-6 2.5L9 4z"/><path d="M9 4v13M15 6.5v13"/></svg></span>
+      <h2>Radar</h2>
+      <span class="glance" id="stormCount"></span>
+      <span class="hint">Tap to open map</span><span class="chev">▸</span>
+    </summary>
+    <div class="body">
+    <div class="bar">
+      <span class="spacer"></span>
+      <button id="play" class="icon-btn" title="Play the last 50 minutes"></button>
+      <input type="range" id="scrub" min="0" max="10" value="10">
+      <span class="stamp" id="stamp">—</span>
+    </div>
+    <div id="map"></div>
+    <div class="legend">
+      <span><span class="dot" style="background:#2f6fd6"></span>Storm cell</span>
+      <span><span class="dot" style="background:#ff8c1a"></span>Likely hail</span>
+      <span><span class="dot" style="background:#e0301e"></span>Rotation</span>
+      <span><span class="dot" style="background:#b03ad6"></span>Possible tornado</span>
+      <span>- - ▶ path (arrow = where it's headed), ticks every 15 min</span>
+      <span><span class="box" style="border-color:#e0301e"></span>Warning area</span>
+      <span id="windLegend" hidden>Wind mph <span class="wscale"><i style="background:#3b82f6"></i><i style="background:#06b6d4"></i><i style="background:#10b981"></i><i style="background:#84cc16"></i><i style="background:#eab308"></i><i style="background:#f97316"></i><i style="background:#ef4444"></i><i style="background:#c026d3"></i></span> 0 → 40+</span>
+    </div>
+    </div>
+  </details></section>
 
   <section class="panel today" id="today"><h2>Forecast</h2><div id="todayBody">Loading…</div>
     <div class="keys" id="keys" hidden></div>
@@ -188,10 +219,6 @@
   </section>
 
   <div class="row2">
-    <section class="panel"><details class="fold" id="hourlyFold">
-      <summary><h2>Next 24 hours</h2><span class="glance" id="hourlyGlance">Loading…</span><span class="chev">▸</span></summary>
-      <div class="hourly" id="hourly"></div>
-    </details></section>
     <section class="panel"><h2>7-day forecast</h2><div class="daily" id="daily">Loading…</div></section>
   </div>
 
@@ -546,6 +573,14 @@ map.on('baselayerchange', e => localStorage.setItem('mapStyle', e.name));   // r
 // Redraw tiles whenever the map's box changes size (e.g. when the panel beside it fills in).
 new ResizeObserver(() => map.invalidateSize()).observe($('map'));
 window.addEventListener('load', () => map.invalidateSize());
+// Radar starts folded up; opening it re-fits the map (it was laid out at zero size) and remembers your choice.
+$('radarFold').addEventListener('toggle', () => {
+  const open = $('radarFold').open;
+  try { open ? localStorage.setItem('radarOpen', '1') : localStorage.removeItem('radarOpen'); } catch {}
+  if (open) { map.invalidateSize(); map.setView([CONFIG.lat, CONFIG.lon], map.getZoom()); }
+  else if (playing) setPlaying(false);
+});
+try { if (localStorage.getItem('radarOpen')) $('radarFold').open = true; } catch {}
 const homeMarker = L.circleMarker([CONFIG.lat, CONFIG.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#6cb6ff', fillOpacity: 1, pane: 'labels' }).addTo(map);
 
 // Google Maps-style "my location" button (bottom right).
