@@ -224,7 +224,7 @@
 
   <footer>
     Forecasts, observations and alerts: <a href="https://www.weather.gov/" target="_blank">National Weather Service</a> ·
-    Radar: <a href="https://mesonet.agron.iastate.edu/" target="_blank">Iowa Environmental Mesonet</a> (NEXRAD composite) ·
+    Radar: <a id="radarSrc" href="https://mesonet.agron.iastate.edu/" target="_blank">Iowa Environmental Mesonet</a> (NEXRAD composite) ·
     Map: Esri, HERE, Garmin, USGS, © OpenStreetMap contributors
   </footer>
 </div>
@@ -627,30 +627,58 @@ map.on('dragstart', () => { if (locateBtn.classList.contains('active')) setLocSt
 
 let frames = [], frameUrls = [], frameTimes = [], current = 0, playing = false, timer = null;  // starts paused on the newest frame
 
-async function loadRadar() {
-  let valid = new Date();
-  try {
-    const meta = await (await fetch('https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json?_=' + Date.now())).json();
-    valid = new Date(meta.meta.valid);
-  } catch (e) { console.warn('Radar timestamp unavailable', e); }
+// Main source: Iowa Environmental Mesonet tiles. If IEM doesn't answer, fall back to NOAA nowCOAST (same NEXRAD mosaic, via WMS).
+const NOAA_WMS = 'https://nowcoast.noaa.gov/geoserver/observations/weather_radar/ows';
+let radarSource = 'iem';
 
-  frames.forEach(l => l && map.removeLayer(l));
-  frames = []; frameUrls = []; frameTimes = [];
-  const bust = valid.getTime();
+async function iemFrames() {
+  const meta = await (await fetch('https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json?_=' + Date.now(),
+    { signal: AbortSignal.timeout(6000) })).json();
+  const valid = new Date(meta.meta.valid), bust = valid.getTime(), out = [];
   for (let k = CONFIG.radarFrames - 1; k >= 0; k--) {
     const layerName = k === 0 ? 'nexrad-n0q-900913' : `nexrad-n0q-900913-m${String(k * 5).padStart(2, '0')}m`;
-    frameUrls.push(`https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/${layerName}/{z}/{x}/{y}.png?v=${bust}`);
-    frames.push(null);          // past frames download only when you play or scrub (kinder to the radar server)
-    frameTimes.push(new Date(valid - k * 5 * 60000));
+    out.push({ url: `https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/${layerName}/{z}/{x}/{y}.png?v=${bust}`,
+               time: new Date(valid - k * 5 * 60000) });
   }
+  return out;
+}
+
+async function noaaFrames() {
+  const xml = await (await fetch(`${NOAA_WMS}?service=WMS&version=1.3.0&request=GetCapabilities&_=${Date.now()}`,
+    { signal: AbortSignal.timeout(10000) })).text();
+  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  const layer = [...doc.getElementsByTagName('Layer')].find(l => l.querySelector(':scope > Name')?.textContent === 'conus_base_reflectivity_mosaic');
+  const times = layer.querySelector('Dimension[name="time"]').textContent.trim().split(',').map(t => new Date(t)).filter(t => !isNaN(t));
+  // Scans come ~every 4 min; pick ones about 5 min apart, newest last.
+  const picked = [];
+  for (let i = times.length - 1; i >= 0 && picked.length < CONFIG.radarFrames; i--)
+    if (!picked.length || picked[0] - times[i] >= 4.5 * 60000) picked.unshift(times[i]);
+  return picked.map(time => ({ time, wms: time.toISOString() }));
+}
+
+async function loadRadar() {
+  let list;
+  try { list = await iemFrames(); radarSource = 'iem'; }
+  catch (e) {
+    console.warn('IEM radar unavailable, switching to NOAA nowCOAST', e);
+    try { list = await noaaFrames(); radarSource = 'noaa'; }
+    catch (e2) { console.warn('NOAA radar unavailable too', e2); $('stamp').textContent = 'Radar unavailable'; return; }
+  }
+  frames.forEach(l => l && map.removeLayer(l));
+  frames = list.map(() => null);   // past frames download only when you play or scrub (kinder to the radar server)
+  frameUrls = list; frameTimes = list.map(f => f.time);
+  $('radarSrc').textContent = radarSource === 'noaa' ? 'NOAA nowCOAST (backup)' : 'Iowa Environmental Mesonet';
+  $('radarSrc').href = radarSource === 'noaa' ? 'https://nowcoast.noaa.gov/' : 'https://mesonet.agron.iastate.edu/';
   $('scrub').max = frames.length - 1;
   if (playing) frames.forEach((_, i) => ensureFrame(i));
   showFrame(frames.length - 1);
 }
 
 function ensureFrame(i) {
-  if (!frames[i]) frames[i] = L.tileLayer(frameUrls[i],
-    { opacity: 0, maxZoom: 16, maxNativeZoom: 12, pane: 'radarPane' }).addTo(map);  // past 12, enlarge instead of fetching
+  const f = frameUrls[i], opts = { opacity: 0, maxZoom: 16, maxNativeZoom: 12, pane: 'radarPane' };  // past 12, enlarge instead of fetching
+  if (!frames[i]) frames[i] = (f.wms
+    ? L.tileLayer.wms(NOAA_WMS, { ...opts, layers: 'conus_base_reflectivity_mosaic', format: 'image/png', transparent: true, time: f.wms })
+    : L.tileLayer(f.url, opts)).addTo(map);
   return frames[i];
 }
 
