@@ -86,6 +86,7 @@
   .radar .body { display: flex; flex-direction: column; }
   .radar .bar input[type=range] { flex: 1 1 90px; max-width: 160px; min-width: 70px; accent-color: var(--accent); }
   .radar .fade { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+  .radar .fade[hidden] { display: none; }
   .radar .bar .fade input[type=range] { flex: 0 1 90px; width: 90px; }
   .radar .stamp { font-variant-numeric: tabular-nums; color: var(--text); font-size: 13px; text-align: right; white-space: nowrap; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 14px; border-top: 1px solid var(--line);
@@ -199,6 +200,7 @@
     <div class="body">
     <div class="bar">
       <label class="fade" title="How strongly the storm tracks show on the map">Tracks <input type="range" id="trackFade" min="0" max="100" step="5" value="60" aria-label="Storm track visibility"></label>
+      <label class="fade" id="ltgFadeBox" title="How strongly lightning shows on the map" hidden>Lightning <input type="range" id="ltgFade" min="0" max="100" step="5" value="100" aria-label="Lightning visibility"></label>
       <span class="spacer"></span>
       <button id="play" class="icon-btn" title="Play the last 50 minutes"></button>
       <input type="range" id="scrub" min="0" max="10" value="10">
@@ -214,6 +216,7 @@
       <span><svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M1 6 18 1Q20 6 18 11Z" fill="#2f6fd6" fill-opacity=".45" stroke="#2f6fd6"/></svg>Likely path, next hour (lines every 15 min; estimate)</span>
       <span><span class="box" style="border-color:#e0301e"></span>Warning area</span>
       <span id="ltgLegend" hidden>Lightning density <span class="wscale"><i style="background:#ffe800"></i><i style="background:#ff9a00"></i><i style="background:#d0021b"></i><i style="background:#b000b0"></i></span> low → high · <span id="ltgStamp">loading…</span></span>
+      <span id="liveLegend" hidden><svg width="12" height="16" viewBox="-6 -8 12 16" aria-hidden="true" style="vertical-align:-3px;margin-right:4px"><path d="M1.5-7-4 1-.5 1-1.5 7 4-1.5.5-1.5Z" fill="#fff200" stroke="#eee" stroke-width=".8"/></svg>Flash in the last minute · <span class="dot weak" style="background:#ffd800"></span>older, fading over 10 min · seen from space, so spots are approximate · <span id="liveStamp">loading…</span></span>
       <span id="windLegend" hidden>Wind mph <span class="wscale"><i style="background:#3b82f6"></i><i style="background:#06b6d4"></i><i style="background:#10b981"></i><i style="background:#84cc16"></i><i style="background:#eab308"></i><i style="background:#f97316"></i><i style="background:#ef4444"></i><i style="background:#c026d3"></i></span> 0 → 40+</span>
     </div>
     </div>
@@ -231,7 +234,7 @@
   <footer>
     Forecasts, observations and alerts: <a href="https://www.weather.gov/" target="_blank">National Weather Service</a> ·
     Radar: <a id="radarSrc" href="https://mesonet.agron.iastate.edu/" target="_blank">Iowa Environmental Mesonet</a> (NEXRAD composite) ·
-    Lightning: <a href="https://nowcoast.noaa.gov/" target="_blank">NOAA nowCOAST</a> ·
+    Lightning: <a href="https://nowcoast.noaa.gov/" target="_blank">NOAA nowCOAST</a> and <a href="https://www.nesdis.noaa.gov/our-satellites/currently-flying/goes-east-west/geostationary-lightning-mapper-glm" target="_blank">GOES satellites</a> ·
     Map: Esri, HERE, Garmin, USGS, © OpenStreetMap contributors
   </footer>
 </div>
@@ -244,6 +247,7 @@ const CONFIG = {
   radarFrames: 11,                   // 11 frames = last 50 minutes, 5 min apart
   frameMs: 500,                      // speed of the radar loop
   refreshMinutes: 10,                // re-pull forecast + radar this often
+  homeMiles: 25,                     // within this far of home, your spot shows as a house; farther away, a person
   nearbyMiles: 20,                   // "nearby" in the storm count under the map
   stormRangeKm: 5000,                // show storm tracks this far from home
   strongDbz: 50,                     // cells at least this intense (or with hail/rotation) get a track; weaker ones are small dots
@@ -253,6 +257,7 @@ const CONFIG = {
   smoothRadar: true,                 // soften the blocky radar pixels
 };
 // ==================================================
+const RAD = Math.PI / 180;
 const HOME = { lat: CONFIG.lat, lon: CONFIG.lon };
 // The header's location button can point the whole page somewhere else; remember that between visits.
 try { const a = JSON.parse(localStorage.getItem('activeLocation')); if (a && a.lat) { CONFIG.lat = a.lat; CONFIG.lon = a.lon; } } catch {}
@@ -591,7 +596,17 @@ $('radarFold').addEventListener('toggle', () => {
   else if (playing) setPlaying(false);
 });
 try { if (localStorage.getItem('radarOpen')) $('radarFold').open = true; } catch {}
-const homeMarker = L.circleMarker([CONFIG.lat, CONFIG.lon], { radius: 6, color: '#fff', weight: 2, fillColor: '#6cb6ff', fillOpacity: 1, pane: 'labels' }).addTo(map);
+// The page's spot: a house around home (Kansas City), a person when the page is pointed somewhere else.
+const SPOT_ART = {
+  house: '<path d="M12 3 2.5 11.5H5.5V20.5H10V15H14V20.5H18.5V11.5H21.5Z"/>',
+  person: '<circle cx="12" cy="7" r="4.2"/><path d="M4 21.5C4 16.5 7.5 13.5 12 13.5S20 16.5 20 21.5Z"/>',
+};
+function spotIcon() {
+  const kind = distKm(CONFIG.lat, CONFIG.lon, HOME.lat, HOME.lon) <= CONFIG.homeMiles * 1.609344 ? 'house' : 'person';
+  return L.divIcon({ className: 'spot-' + kind, iconSize: [28, 28], iconAnchor: [14, 14],
+    html: `<svg width="28" height="28" viewBox="0 0 24 24" style="display:block;overflow:visible" fill="#12304f" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">${SPOT_ART[kind]}</svg>` });
+}
+const homeMarker = L.marker([CONFIG.lat, CONFIG.lon], { icon: spotIcon(), pane: 'labels', interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(map);
 
 // Google Maps-style "my location" button (bottom right).
 // Gray = not located yet · blue with a center dot = centered on you · blue outline = you've panned away (click to re-center).
@@ -731,7 +746,6 @@ function setTrackFade(v) {
 try { const v = localStorage.getItem('trackFade'); if (v !== null) $('trackFade').value = v; } catch {}
 setTrackFade(+$('trackFade').value);
 $('trackFade').oninput = e => { setTrackFade(+e.target.value); try { localStorage.setItem('trackFade', e.target.value); } catch {} };
-const RAD = Math.PI / 180;
 function distKm(lat1, lon1, lat2, lon2) {
   const a = Math.sin((lat2 - lat1) * RAD / 2) ** 2 + Math.cos(lat1 * RAD) * Math.cos(lat2 * RAD) * Math.sin((lon2 - lon1) * RAD / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(a));
@@ -858,6 +872,145 @@ map.on('overlayadd overlayremove', e => {
 });
 setInterval(stampLightning, 60000);
 try { if (localStorage.getItem('ltgOn')) ltgLayer.addTo(map); } catch {}   // adding it fires overlayadd, which loads the data
+
+// ---------- Live lightning flashes (NOAA GOES satellites' lightning mapper, read straight from NOAA's public files) ----------
+// A new ~0.5 MB file lands every 20 seconds, so this only downloads while the box is checked, the map is open and the tab is visible.
+const LIVE = { fadeMs: 10 * 60000, freshMs: 60000, backfillMs: 2 * 60000, pollMs: 10000 };
+map.createPane('livePane'); map.getPane('livePane').style.zIndex = 425; map.getPane('livePane').style.pointerEvents = 'none';
+const liveCanvas = L.DomUtil.create('canvas', '', map.getPane('livePane')), lctx = liveCanvas.getContext('2d');
+const liveToggle = L.layerGroup();
+layersCtl.addOverlay(liveToggle, 'Live flashes');
+const BOLT = new Path2D('M1.5-7-4 1-.5 1-1.5 7 4-1.5.5-1.5Z');
+const live = { run: 0, sat: null, lastKey: '', flashes: [], newest: 0, failed: false, zooming: false, timer: 0, clock: 0, raf: 0, active: false, lib: null };
+
+function loadHdf5() {   // small reader for the satellite's file format, fetched only the first time it's needed
+  return live.lib ||= new Promise((ok, no) => {
+    const el = document.createElement('script');
+    el.src = 'https://cdn.jsdelivr.net/npm/jsfive@0.4.2/dist/browser/hdf5.js';
+    el.integrity = 'sha384-M0hmkiQsDO8tkc8Xh7H1lbD7ZXvL/xkRU9NzJ6+ciF76taMct3BjZEE5ub90LxSD'; el.crossOrigin = 'anonymous';
+    el.onload = ok; el.onerror = () => { live.lib = null; el.remove(); no(new Error('file reader did not load')); };
+    document.head.append(el);
+  });
+}
+// One satellite at a time, so a flash both can see isn't drawn twice. West only for the far west; East covers the rest.
+const pickSat = () => map.getCenter().wrap().lng < -110 ? 'G18' : 'G19';
+const satUrl = sat => `https://noaa-goes${sat.slice(1)}.s3.amazonaws.com/`;
+function satKey(sat, ms) {   // where a file starting at this moment would sort in NOAA's bucket
+  const d = new Date(ms), z = (n, w = 2) => String(n).padStart(w, '0'), y = d.getUTCFullYear();
+  const day = z(Math.floor((ms - Date.UTC(y, 0, 1)) / 86400000) + 1, 3), h = z(d.getUTCHours());
+  return `GLM-L2-LCFA/${y}/${day}/${h}/OR_GLM-L2-LCFA_${sat}_s${y}${day}${h}${z(d.getUTCMinutes())}${z(d.getUTCSeconds())}0`;
+}
+function keyEnd(key) {       // file names carry the end of their 20-second window: _eYYYYDDDHHMMSSt
+  const m = key.match(/_e(\d{4})(\d{3})(\d\d)(\d\d)(\d\d)/);
+  return Date.UTC(+m[1], 0, +m[2], +m[3], +m[4], +m[5]);
+}
+async function readFlashes(sat, key) {
+  const res = await fetch(satUrl(sat) + key, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  const f = new hdf5.File(await res.arrayBuffer(), key), time = keyEnd(key);
+  const lat = f.get('flash_lat').value, lon = f.get('flash_lon').value, bad = f.get('flash_quality_flag').value, out = [];
+  for (let i = 0; i < lat.length; i++) if (bad[i] === 0) out.push({ lat: lat[i], lon: lon[i], time });
+  return out;
+}
+async function pollLive(run) {
+  try {
+    await loadHdf5();
+    const sat = live.sat, floor = satKey(sat, Date.now() - LIVE.backfillMs);   // after a long pause, skip ahead instead of catching up
+    const after = live.lastKey > floor ? live.lastKey : floor;
+    const res = await fetch(`${satUrl(sat)}?list-type=2&prefix=GLM-L2-LCFA/&max-keys=20&start-after=${encodeURIComponent(after)}`,
+      { signal: AbortSignal.timeout(10000), cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/xml');
+    const keys = [...doc.getElementsByTagName('Key')].map(k => k.textContent).filter(k => k.endsWith('.nc'));
+    const got = await Promise.allSettled(keys.map(k => readFlashes(sat, k)));
+    if (run !== live.run) return;                       // switched off or changed satellite while downloading
+    const good = keys.filter((_, i) => got[i].status === 'fulfilled');
+    if (keys.length && !good.length) throw got[0].reason;
+    if (keys.length) {
+      live.lastKey = keys[keys.length - 1];
+      live.newest = Math.max(live.newest, keyEnd(good[good.length - 1]));
+      const seen = Date.now();
+      got.forEach(g => { if (g.status === 'fulfilled') for (const f of g.value) { f.seen = seen; live.flashes.push(f); } });
+      popLive();
+    }
+    live.failed = false;
+  } catch (e) {
+    if (run !== live.run) return;
+    console.warn('Live flashes unavailable', e); live.failed = true;
+  }
+  stampLive();
+  live.timer = setTimeout(() => pollLive(run), LIVE.pollMs);
+}
+function stampLive() {
+  const age = Math.max(0, Math.round((Date.now() - live.newest) / 1000));
+  const ago = age < 120 ? `${age} sec ago` : `${Math.round(age / 60)} min ago`;
+  $('liveStamp').textContent = !live.newest ? (live.failed ? 'unavailable right now, retrying' : 'loading…')
+    : live.failed || age > 180 ? `delayed: last update ${ago}` : `updated through ${ago}`;
+}
+function drawLive() {
+  const size = map.getSize(), dpr = window.devicePixelRatio || 1, now = Date.now();
+  if (liveCanvas.width !== Math.round(size.x * dpr) || liveCanvas.height !== Math.round(size.y * dpr)) {
+    liveCanvas.width = Math.round(size.x * dpr); liveCanvas.height = Math.round(size.y * dpr);
+    liveCanvas.style.width = size.x + 'px'; liveCanvas.style.height = size.y + 'px';
+  }
+  L.DomUtil.setPosition(liveCanvas, map.containerPointToLayerPoint([0, 0]));
+  lctx.setTransform(dpr, 0, 0, dpr, 0, 0); lctx.clearRect(0, 0, size.x, size.y);
+  if (!map.hasLayer(liveToggle) || live.zooming) return;
+  live.flashes = live.flashes.filter(f => now - f.time < LIVE.fadeMs);
+  for (const f of live.flashes) {                       // oldest first, so new bolts land on top
+    const q = map.latLngToContainerPoint([f.lat, f.lon]);
+    if (q.x < -20 || q.y < -20 || q.x > size.x + 20 || q.y > size.y + 20) continue;
+    const age = now - f.time;
+    if (age < LIVE.freshMs) {
+      const pop = Math.max(0, 1 - (now - f.seen) / 700), k = 1.3 + pop * 1.2;   // starts big, settles in under a second
+      lctx.globalAlpha = 1; lctx.save(); lctx.translate(q.x, q.y); lctx.scale(k, k);
+      lctx.lineJoin = 'round'; lctx.lineWidth = 2; lctx.strokeStyle = '#1b1b1b'; lctx.stroke(BOLT);
+      lctx.fillStyle = '#fff200'; lctx.fill(BOLT); lctx.restore();
+    } else {
+      lctx.globalAlpha = 0.85 * (1 - age / LIVE.fadeMs);
+      lctx.beginPath(); lctx.arc(q.x, q.y, 2.5, 0, 7);
+      lctx.fillStyle = '#ffd800'; lctx.fill(); lctx.lineWidth = 1; lctx.strokeStyle = '#1b1b1b'; lctx.stroke();
+    }
+  }
+  lctx.globalAlpha = 1;
+}
+function popLive() {
+  cancelAnimationFrame(live.raf);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { live.flashes.forEach(f => f.seen = 0); drawLive(); return; }
+  const end = performance.now() + 800;
+  const step = () => { drawLive(); if (performance.now() < end) live.raf = requestAnimationFrame(step); };
+  step();
+}
+function syncLive() {        // start or stop downloading to match what's on screen
+  const want = map.hasLayer(liveToggle) && $('radarFold').open && !document.hidden, sat = pickSat();
+  if (want && live.active && sat === live.sat) return;
+  live.run++; clearTimeout(live.timer); clearInterval(live.clock); live.active = want;
+  if (!want) { drawLive(); return; }
+  if (sat !== live.sat) { live.sat = sat; live.lastKey = ''; live.flashes = []; live.newest = 0; live.failed = false; }
+  live.clock = setInterval(() => { stampLive(); drawLive(); }, 5000);
+  stampLive(); drawLive(); pollLive(live.run);
+}
+map.on('overlayadd overlayremove', e => {
+  if (e.layer !== liveToggle) return;
+  const on = e.type === 'overlayadd';
+  $('liveLegend').hidden = !on;
+  try { on ? localStorage.setItem('liveOn', '1') : localStorage.removeItem('liveOn'); } catch {}
+  syncLive();
+});
+map.on('zoomstart', () => { live.zooming = true; drawLive(); });
+map.on('zoomend', () => { live.zooming = false; });
+map.on('moveend resize', () => { syncLive(); drawLive(); });
+$('radarFold').addEventListener('toggle', syncLive);
+document.addEventListener('visibilitychange', syncLive);
+try { if (localStorage.getItem('liveOn')) liveToggle.addTo(map); } catch {}
+
+// One slider fades both lightning layers; it only shows while at least one of them is on.
+const setLtgFade = v => ['ltgPane', 'livePane'].forEach(n => { map.getPane(n).style.opacity = v / 100; });
+const showLtgFade = () => { $('ltgFadeBox').hidden = !(map.hasLayer(ltgLayer) || map.hasLayer(liveToggle)); };
+try { const v = localStorage.getItem('ltgFade'); if (v !== null) $('ltgFade').value = v; } catch {}
+setLtgFade(+$('ltgFade').value); showLtgFade();
+$('ltgFade').oninput = e => { setLtgFade(+e.target.value); try { localStorage.setItem('ltgFade', e.target.value); } catch {} };
+map.on('overlayadd overlayremove', showLtgFade);
 
 // ---------- Wind map (animated particles; data from Open-Meteo, free, no key) ----------
 // A coarse grid of current 10 m winds is fetched for the visible area, turned into an on-screen flow field,
@@ -986,7 +1139,7 @@ function setActiveLocation(lat, lon) {
   try { atHome() ? localStorage.removeItem('activeLocation') : localStorage.setItem('activeLocation', JSON.stringify({ lat: CONFIG.lat, lon: CONFIG.lon })); } catch {}
   points = null;                                  // forces a fresh Weather Service lookup for the new spot
   $('place').textContent = 'Finding the forecast…';
-  homeMarker.setLatLng([CONFIG.lat, CONFIG.lon]);
+  homeMarker.setLatLng([CONFIG.lat, CONFIG.lon]).setIcon(spotIcon());
   map.setView([CONFIG.lat, CONFIG.lon], Math.max(map.getZoom(), CONFIG.radarZoom));
   lastRefresh = Date.now(); refreshAll();
 }
