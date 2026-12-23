@@ -57,6 +57,14 @@
   .now .actual b { color: var(--text); font-size: 18px; font-weight: 500; }
   .stat .k { color: var(--muted); font-size: 12px; }
   .stat .v { font-size: 16px; }
+  .stat.rain { position: relative; }
+  .info { width: 28px; height: 28px; margin: -8px -6px -8px -2px; padding: 0; border: 0; background: none; vertical-align: middle; display: inline-grid; place-items: center; cursor: help; }
+  .info span { width: 15px; height: 15px; border-radius: 50%; border: 1px solid var(--muted); color: var(--muted); font: italic 600 10px/13px Georgia, serif; text-align: center; }
+  .info:hover span, .info:focus-visible span, .stat.open .info span { color: var(--accent); border-color: var(--accent); }
+  .tip { position: absolute; top: calc(100% + 6px); right: 0; z-index: 20; width: 270px; padding: 10px 12px; border-radius: 10px; background: var(--panel2);
+    border: 1px solid var(--accent); box-shadow: 0 6px 20px rgba(0,0,0,.5); font-size: 13px; line-height: 1.4; visibility: hidden; opacity: 0; transition: opacity .12s; pointer-events: none; }
+  .stat.open .tip, .stat.rain:has(.info:focus-visible) .tip { visibility: visible; opacity: 1; }
+  @media (hover: hover) { .stat.rain:has(.info:hover) .tip { visibility: visible; opacity: 1; } }
   .stat.wind { display: flex; align-items: center; gap: 10px; }
   .stat.wind svg { flex: none; margin-top: -6px; }
   .trend { font-size: 13px; color: var(--muted); white-space: nowrap; cursor: help; }
@@ -83,6 +91,7 @@
   @media (min-width: 720px) {     /* wide: temperature, wind and sun arc on top; details in one row beneath */
     .now > .big { grid-area: 2 / 1 / 3 / 22; } .now > .desc { grid-area: 3 / 1 / 4 / 22; }
     .now .stat, .now .stat:nth-child(2), .now .stat:last-child { grid-column: span 12; grid-row: 4; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .stat.rain .tip { right: auto; left: 0; }
     .now .stat.wind { grid-area: 2 / 22 / 4 / 40; margin: 0; padding: 0; border: 0; }
     .now > .sunarc { grid-area: 2 / 40 / 4 / 61; margin: 0; max-width: 320px; align-self: center; justify-self: end; }
   }
@@ -307,6 +316,21 @@ const round = n => n == null ? '—' : Math.round(n);
 const fmtTime = (d, opts) => new Date(d).toLocaleString('en-US', { timeZone: tz, ...opts });
 const compass = deg => deg == null ? '' :
   ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(deg / 22.5) % 16];
+// Rain chance, with an "i" explaining what the number means (hover, tap or keyboard).
+function rainStat(pct) {
+  return `<div class="stat rain"><div class="k">Rain this hour<button class="info" type="button" aria-label="What does this percentage mean?" aria-describedby="rainTip"><span>i</span></button></div><div class="v">${pct}%</div>
+    <div class="tip" id="rainTip" role="tooltip"><b>${pct}%</b> is the chance that any one spot in your area gets measurable rain (at least 0.01 inch, counting melted snow) this hour.<br><br>It doesn't tell you how hard it will rain, how long it will last, or how much of the area will get wet.</div></div>`;
+}
+document.addEventListener('click', e => {       // tap the "i" to open or close; tap anywhere else to close
+  const hit = e.target.closest?.('.info');
+  document.querySelectorAll('.stat.open').forEach(x => { if (!hit || !x.contains(hit)) x.classList.remove('open'); });
+  if (hit) hit.closest('.stat').classList.toggle('open');
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  document.querySelectorAll('.stat.open').forEach(x => x.classList.remove('open'));
+  if (document.activeElement?.matches('.info')) document.activeElement.blur();
+});
 // Wind as a compass: north is up, the arrow points the way the air is moving (a north wind blows south), and the
 // speed sits inside the arrow, always upright. No arrowhead when it's calm or the direction is all over the place.
 const COMPASS_PTS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
@@ -473,7 +497,7 @@ function renderNow(o, firstHour, stationName, note) {
       ${windStat(wind, gust, o.windDirection?.value, firstHour)}
       <div class="stat"><div class="k">Humidity</div><div class="v">${round(o.relativeHumidity?.value)}%</div></div>
       <div class="stat"><div class="k">Dew point</div><div class="v">${round(cToF(o.dewpoint?.value))}°</div></div>
-      <div class="stat"><div class="k">Rain this hour</div><div class="v">${firstHour.probabilityOfPrecipitation?.value ?? 0}%</div></div>
+      ${rainStat(firstHour.probabilityOfPrecipitation?.value ?? 0)}
       <div class="stat"><div class="k">Visibility</div><div class="v">${vis == null ? '—' : round(vis) + ' mi'}</div></div>
       <div class="stat"><div class="k">Pressure</div><div class="v">${pres == null ? '—' : pres.toFixed(2) + ' in'} <span id="presTrend" class="trend"></span></div></div>
     </div>
