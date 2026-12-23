@@ -95,7 +95,7 @@
     vertical-align: -1px; margin-right: 4px; }
   .legend .dot.weak { width: 7px; height: 7px; border-width: 1px; vertical-align: 0; }
   .legend .box { display: inline-block; width: 12px; height: 9px; border: 2px solid; margin-right: 4px; vertical-align: -1px; }
-  /* Google Maps-style "my location" button + blue dot */
+  /* Google Maps-style "my location" button */
   .locate-ctl { margin: 0 12px 14px 0 !important; }
   .locate-btn { width: 40px; height: 40px; border-radius: 50%; background: #fff; border: 0; padding: 0;
     box-shadow: 0 1px 4px rgba(0,0,0,.3); display: grid; place-items: center; cursor: pointer; color: #666; }
@@ -105,11 +105,6 @@
   .locate-btn.active .core { opacity: 1; }
   .locate-btn.busy { animation: blink 1s infinite; }
   @keyframes blink { 50% { color: #1a73e8; } }
-  .me-dot { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff;
-    box-shadow: 0 0 4px rgba(0,0,0,.4); position: relative; }
-  .me-dot::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; background: rgba(26,115,232,.35);
-    animation: halo 2s ease-out infinite; z-index: -1; }
-  @keyframes halo { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.4); opacity: 0; } }
   .wscale { display: inline-flex; vertical-align: -1px; margin: 0 4px; }
   .wscale i { width: 12px; height: 9px; display: block; }
   .leaflet-popup-content { font-size: 13px; line-height: 1.45; }
@@ -247,7 +242,7 @@ const CONFIG = {
   radarFrames: 11,                   // 11 frames = last 50 minutes, 5 min apart
   frameMs: 500,                      // speed of the radar loop
   refreshMinutes: 10,                // re-pull forecast + radar this often
-  homeMiles: 25,                     // within this far of home, your spot shows as a house; farther away, a person
+  homeMiles: 25,                     // within this far of home, you show on the map as a house; farther away, a person
   nearbyMiles: 20,                   // "nearby" in the storm count under the map
   stormRangeKm: 5000,                // show storm tracks this far from home
   strongDbz: 50,                     // cells at least this intense (or with hail/rotation) get a track; weaker ones are small dots
@@ -534,6 +529,7 @@ function savedLocation() {
 }
 function saveLocation(lat, lon) {
   try { localStorage.setItem('lastLocation', JSON.stringify({ lat: +lat.toFixed(4), lon: +lon.toFixed(4) })); } catch {}
+  placeSpot();
 }
 async function deviceLocation() {
   let granted = false;
@@ -596,17 +592,23 @@ $('radarFold').addEventListener('toggle', () => {
   else if (playing) setPlaying(false);
 });
 try { if (localStorage.getItem('radarOpen')) $('radarFold').open = true; } catch {}
-// The page's spot: a house around home (Kansas City), a person when the page is pointed somewhere else.
+// One marker for you, at your last known location (kept in this browser only, never in this file), or the city center
+// until the browser knows it. A house when that's around home, a person when it's farther away.
 const SPOT_ART = {
   house: '<path d="M12 3 2.5 11.5H5.5V20.5H10V15H14V20.5H18.5V11.5H21.5Z"/>',
   person: '<circle cx="12" cy="7" r="4.2"/><path d="M4 21.5C4 16.5 7.5 13.5 12 13.5S20 16.5 20 21.5Z"/>',
 };
-function spotIcon() {
-  const kind = distKm(CONFIG.lat, CONFIG.lon, HOME.lat, HOME.lon) <= CONFIG.homeMiles * 1.609344 ? 'house' : 'person';
+function spotIcon(at) {
+  const kind = distKm(at.lat, at.lon, HOME.lat, HOME.lon) <= CONFIG.homeMiles * 1.609344 ? 'house' : 'person';
   return L.divIcon({ className: 'spot-' + kind, iconSize: [28, 28], iconAnchor: [14, 14],
     html: `<svg width="28" height="28" viewBox="0 0 24 24" style="display:block;overflow:visible" fill="#12304f" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">${SPOT_ART[kind]}</svg>` });
 }
-const homeMarker = L.marker([CONFIG.lat, CONFIG.lon], { icon: spotIcon(), pane: 'labels', interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(map);
+const homeMarker = L.marker([CONFIG.lat, CONFIG.lon], { icon: spotIcon(CONFIG), pane: 'labels', interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(map);
+function placeSpot() {
+  const at = savedLocation() || CONFIG;
+  homeMarker.setLatLng([at.lat, at.lon]).setIcon(spotIcon(at));
+}
+placeSpot();
 
 // Google Maps-style "my location" button (bottom right).
 // Gray = not located yet · blue with a center dot = centered on you · blue outline = you've panned away (click to re-center).
@@ -622,8 +624,6 @@ function locateMe() {
     if (meLayer) map.removeLayer(meLayer);
     meLayer = L.layerGroup([
       L.circle(me, { radius: pos.coords.accuracy, color: '#1a73e8', weight: 1, opacity: .4, fillOpacity: .08, interactive: false }),
-      L.marker(me, { icon: L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }),
-                     interactive: false, zIndexOffset: 1000 }),
     ]).addTo(map);
     map.setView(me, Math.max(map.getZoom(), 11));
     setLocState('active');
@@ -1139,7 +1139,7 @@ function setActiveLocation(lat, lon) {
   try { atHome() ? localStorage.removeItem('activeLocation') : localStorage.setItem('activeLocation', JSON.stringify({ lat: CONFIG.lat, lon: CONFIG.lon })); } catch {}
   points = null;                                  // forces a fresh Weather Service lookup for the new spot
   $('place').textContent = 'Finding the forecast…';
-  homeMarker.setLatLng([CONFIG.lat, CONFIG.lon]).setIcon(spotIcon());
+  placeSpot();
   map.setView([CONFIG.lat, CONFIG.lon], Math.max(map.getZoom(), CONFIG.radarZoom));
   lastRefresh = Date.now(); refreshAll();
 }
