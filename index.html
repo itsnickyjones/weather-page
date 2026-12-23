@@ -642,7 +642,7 @@ function renderHourly(periods, actual) {
       <div class="i" title="${esc(p.shortForecast)}">${icon(p.shortForecast, p.isDaytime)}</div>
       <div class="d">${p.temperature}°</div>
       <div class="p">${pop ? '💧' + pop + '%' : ''}</div></div>` +
-      (i === 0 && actual != null ? '<div class="fc-divider"><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 8 5 0 10Z" fill="var(--accent)"/></svg><i></i><span>Forecast</span><i></i><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 8 5 0 10Z" fill="var(--accent)"/></svg></div>' : '');   // real reading | forecasts
+      (i === 0 && actual != null ? '<div class="fc-divider"><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 8 5 0 10Z" fill="var(--accent)"/></svg><i></i><span>Forecasted</span><i></i><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 8 5 0 10Z" fill="var(--accent)"/></svg></div>' : '');   // real reading | forecasts
   }).join('');
   hourlyArrows();
 }
