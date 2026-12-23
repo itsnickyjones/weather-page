@@ -18,7 +18,7 @@
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; }
-  .wrap { max-width: 1200px; margin: 0 auto; padding: 20px; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 20px; }
   @media (max-width: 600px) { .wrap { padding: 12px; } }
   html, body { overflow-x: hidden; }
   header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
@@ -79,8 +79,8 @@
     background:
       radial-gradient(circle at 38% 24%, rgba(255,255,255,.75) 0 .8px, transparent 1.4px) padding-box, radial-gradient(circle at 47% 78%, rgba(255,255,255,.5) 0 .7px, transparent 1.3px) padding-box,
       radial-gradient(circle at 56% 34%, rgba(243,217,139,.8) 0 1px, transparent 1.6px) padding-box, radial-gradient(circle at 64% 70%, rgba(255,255,255,.6) 0 .8px, transparent 1.4px) padding-box,
-      radial-gradient(circle at 71% 20%, rgba(200,180,255,.8) 0 .9px, transparent 1.5px) padding-box, radial-gradient(circle at 97% 82%, rgba(255,255,255,.5) 0 .7px, transparent 1.3px) padding-box,
-      radial-gradient(circle at 34px 50%, rgba(241,236,217,.16), transparent 90px) padding-box,
+      radial-gradient(circle at 60% 18%, rgba(200,180,255,.8) 0 .9px, transparent 1.5px) padding-box, radial-gradient(circle at 97% 82%, rgba(255,255,255,.5) 0 .7px, transparent 1.3px) padding-box,
+      radial-gradient(circle at 34px var(--glow, 50%), rgba(241,236,217,.16), transparent 90px) padding-box,
       linear-gradient(110deg, #1d1b38, #251d42 55%, #1a2140) padding-box,
       linear-gradient(110deg, #a98bff, #f3d98b 28%, #ff9ed2 52%, #8fb4ff 76%, #f3d98b) border-box;
     box-shadow: 0 0 18px rgba(169,139,255,.28); }
@@ -91,7 +91,15 @@
   @media (prefers-reduced-motion: reduce) { .moon::before, .moon::after { animation: none; } }
   .moon svg { flex: none; filter: drop-shadow(0 0 6px rgba(241,236,217,.35)); }
   .moon .k { color: #b9b3d6; font-size: 12px; } .moon .v { font-size: 16px; }
-  .moon .next { margin-left: auto; text-align: right; }
+  .moon .next { text-align: right; }
+  .moon .moonarc { flex: 0 1 300px; min-width: 0; height: auto; margin: 0 auto; filter: none; }
+  .moonarc .ma-t { fill: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .moonarc .ma-k { fill: #b9b3d6; font-size: 11px; }
+  @media (max-width: 680px) {     /* no room in the middle: the moon's arc gets its own row */
+    .moon { flex-wrap: wrap; --glow: 35px; }
+    .moon .next { margin-left: auto; }
+    .moon .moonarc { order: 1; flex: 1 1 100%; max-width: 440px; }
+  }
   .sun { margin-top: 14px; color: var(--muted); font-size: 13px; }
   .sunarc { width: 100%; max-width: 440px; height: auto; margin: 16px auto 0; display: block; }
   .sunarc .sa-t { fill: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -111,13 +119,25 @@
     .now .stat.wind { grid-column: 42 / 61; flex-direction: column; gap: 0; text-align: center; justify-self: end; }
     .stat.wind .k:first-child { display: none; } .stat.wind .v { font-size: 14px; }
   }
-  @media (min-width: 720px) {     /* wide: temperature, wind and sun arc on top; details in one row beneath */
+  @media (min-width: 720px) {     /* wide: temperature, wind and sun arc on top, the moon right under them, details in one row at the bottom */
     .now > .big { grid-area: 2 / 1 / 3 / 22; } .now > .desc { grid-area: 3 / 1 / 4 / 22; }
-    .now .stat, .now .stat:nth-child(2), .now .stat:last-child { grid-column: span 12; grid-row: 4; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .now .stat, .now .stat:nth-child(2), .now .stat:last-child { grid-column: span 12; grid-row: 5; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
     .stat.rain .tip { right: auto; left: 0; }
     .now .stat.wind { grid-area: 2 / 22 / 4 / 40; margin: 0; padding: 0; border: 0; }
-    .now > .moon { grid-row: 5; } .now > .sun { grid-row: 6; }
+    .now > .moon { grid-row: 4; } .now > .sun { grid-row: 6; }
     .now > .sunarc { grid-area: 2 / 40 / 4 / 61; margin: 0; max-width: 320px; align-self: center; justify-self: end; }
+    /* moon arc: same width and position as the sun arc above it (35% of the card; 35px = the moon box's own padding and border) */
+    .moon .moonarc { order: 1; flex: none; width: calc((100% + 35px) * .35); max-width: 320px; margin: 0 -17.5px 0 auto; }
+    .moon .next { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; }
+  }
+  @media (min-width: 880px) {     /* full width: details become a list between the temperature and the wind */
+    .now > .big { grid-column-end: 20; } .now > .desc { grid-column-end: 20; padding-right: 18px; }
+    .now > .stats { display: grid; grid-area: 2 / 20 / 4 / 40; grid-template-columns: minmax(0, 1fr) 96px; column-gap: 18px; row-gap: 3px; align-content: center; }
+    .now .stat, .now .stat:nth-child(2), .now .stat:last-child { grid-area: auto / 1; margin: 0; padding: 0; border: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .now .stat .k { white-space: nowrap; } .now .stat .v { font-size: 14px; text-align: right; }
+    .now .trend:not(:empty) { display: block; font-size: 12px; line-height: 1.2; }
+    .now .stat.wind { grid-area: 1 / 2 / 6 / 3; flex-direction: column; justify-content: center; align-items: center; gap: 0; text-align: center; }
+    .now .stat.wind .k:first-child { display: none; } .now .stat.wind .v { text-align: center; }
   }
 
   .radar { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
@@ -466,6 +486,55 @@ function moonMoment(target, ms) {
   for (let i = 0; i < 6; i++) ms += (((target - moonAt(ms).ahead + 540) % 360 + 360) % 360 - 180) * LUNAR_DAY;
   return ms;
 }
+// How far the moon is above the horizon, in degrees, counting its top edge, its closeness to Earth and the air bending its light.
+// Above zero = up. Good to a couple of minutes for rise and set times.
+function moonHeight(ms, lat, lon) {
+  const days = ms / 864e5 + 2440587.5 - 2451545, T = days / 36525, sin = d => Math.sin(d * RAD), cos = d => Math.cos(d * RAD);
+  const D = 297.8501921 + 445267.1114034 * T, A = 134.9633964 + 477198.8675055 * T, F = 93.272095 + 483202.0175233 * T;
+  const l = moonAt(ms).lon, tilt = 23.4393 - 0.013 * T;
+  const b = 5.128 * sin(F) + 0.281 * sin(A + F) + 0.278 * sin(A - F) + 0.173 * sin(2 * D - F) + 0.055 * sin(2 * D - A + F)
+    + 0.046 * sin(2 * D - A - F) + 0.033 * sin(2 * D + F) + 0.017 * sin(2 * A + F);
+  const parallax = 0.9508 + 0.0518 * cos(A) + 0.0095 * cos(2 * D - A) + 0.0078 * cos(2 * D) + 0.0028 * cos(2 * A);
+  const ra = Math.atan2(sin(l) * cos(tilt) - Math.tan(b * RAD) * sin(tilt), cos(l)) / RAD, sinDec = sin(b) * cos(tilt) + cos(b) * sin(tilt) * sin(l);
+  const turn = 280.46061837 + 360.98564736629 * days + lon - ra;
+  const h = Math.asin(sin(lat) * sinDec + cos(lat) * Math.sqrt(1 - sinDec * sinDec) * cos(turn)) / RAD;
+  return h - (0.7275 * parallax - 0.5667);
+}
+// The moon's current trip across the sky, or its next one if it's down. Null where it doesn't rise or set for days (near the poles).
+function moonPass(now, lat, lon) {
+  const up = ms => moonHeight(ms, lat, lon) > 0, STEP = 5 * 60000;
+  const cross = (from, dir, hours) => {       // the next time (dir 1) or last time (dir -1) it crosses the horizon
+    const was = up(from);
+    for (let a = from, n = hours * 12; n--; a += dir * STEP) if (up(a + dir * STEP) !== was) {
+      let b = a + dir * STEP;
+      while (Math.abs(b - a) > 1000) { const m = (a + b) / 2; up(m) === was ? a = m : b = m; }
+      return b;
+    }
+    return null;
+  };
+  const isUp = up(now), rise = cross(now, isUp ? -1 : 1, 36), set = rise && cross(isUp ? now : rise + 1000, 1, 36);
+  return rise && set ? { isUp, rise, set } : null;
+}
+// Moon arc: the sun arc's mirror image, hanging below its line. Moonrise on the left, moonset on the right.
+function moonArc() {
+  const now = Date.now(), pass = moonPass(now, CONFIG.lat, CONFIG.lon);
+  if (!pass) return '';
+  const { isUp, rise, set } = pass, clock = ms => fmtTime(ms, { hour: 'numeric', minute: '2-digit' });
+  const day = ms => String(localYMD(ms)) === String(localYMD(now)) ? '' : ' ' + fmtTime(ms, { weekday: 'short' });   // name the day when it isn't today
+  const mins = Math.max(1, Math.round(((isUp ? set : rise) - now) / 60000)), h = Math.floor(mins / 60);
+  const title = isUp ? 'Up now' : 'Not up yet', wait = `${isUp ? 'sets' : 'rises'} in ${h ? h + 'h ' : ''}${mins % 60}m`;
+  const cx = 150, rx = 120, ry = 46, base = 36, x0 = cx - rx, x1 = cx + rx, th = Math.PI * (1 - (now - rise) / (set - rise));
+  const x = (cx + rx * Math.cos(th)).toFixed(1), y = (base + ry * Math.sin(th)).toFixed(1);
+  const half = x => `<path d="M${x - 8} ${base}a8 8 0 0 0 16 0Z" fill="#cfc6ee"/>`;
+  return `<svg class="moonarc" viewBox="0 0 300 98" role="img" aria-label="Moonrise${day(rise)} ${clock(rise)}, moonset${day(set)} ${clock(set)}. ${title}, ${wait}.">
+    <path d="M${x0} ${base}A${rx} ${ry} 0 0 0 ${x1} ${base}" fill="none" stroke="#6a6296" stroke-width="2" stroke-dasharray="3 5"/>
+    ${isUp ? `<path d="M${x0} ${base}A${rx} ${ry} 0 0 0 ${x} ${y}" fill="none" stroke="#cfc6ee" stroke-width="2.5"/>` : ''}
+    <line x1="10" y1="${base}" x2="290" y2="${base}" stroke="#4a4470" stroke-width="1.5"/>${half(x0)}${half(x1)}
+    ${isUp ? `<circle cx="${x}" cy="${y}" r="14" fill="#f1ecd9" opacity=".22"/><circle cx="${x}" cy="${y}" r="8" fill="#f1ecd9"/>` : ''}
+    <g text-anchor="middle"><text x="16" y="12" text-anchor="start" class="ma-k">Moonrise${day(rise)}</text><text x="16" y="27" text-anchor="start" class="ma-t">${clock(rise)}</text>
+    <text x="284" y="12" text-anchor="end" class="ma-k">Moonset${day(set)}</text><text x="284" y="27" text-anchor="end" class="ma-t">${clock(set)}</text>
+    <text x="${cx}" y="53" class="ma-t">${title}</text><text x="${cx}" y="67" class="ma-k">${wait}</text></g></svg>`;
+}
 function moonRow() {
   const now = Date.now(), m = moonAt(now), dayNum = ms => { const [y, mo, d] = localYMD(ms); return Date.UTC(y, mo - 1, d) / 864e5; };
   const exact = [[0, 'New moon'], [90, 'First quarter'], [180, 'Full moon'], [270, 'Last quarter']].find(([deg]) => dayNum(moonMoment(deg, now)) === dayNum(now));
@@ -487,6 +556,7 @@ function moonRow() {
       <path d="M0-20A20 20 0 0 1 0 20A${edge} 20 0 0 ${gibbous ? 1 : 0} 0-20Z" transform="scale(${flip} 1)" fill="#f1ecd9"/>
       <g fill="#000" opacity=".09"><circle cx="-6" cy="-7" r="5"/><circle cx="6" cy="-3" r="3.4"/><circle cx="-3" cy="7" r="3.8"/><circle cx="8" cy="8" r="2.6"/><circle cx="-12" cy="3" r="2.2"/></g></svg>
     <div><div class="v">${name}</div><div class="k">${lit} · Moon in ${sign}</div></div>
+    ${moonArc()}
     <div class="next"><div class="k">${next.label}</div><div class="v">${when}</div></div></div>`;
 }
 
