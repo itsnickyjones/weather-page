@@ -122,7 +122,10 @@
 
   .radar { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
   .radar .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-  .radar .bar[hidden] { display: none; }
+  .radar .slot { height: 56px; flex-wrap: nowrap; padding-top: 0; padding-bottom: 0; }   /* same height whatever is in it, so the map never jumps */
+  .radar .slotrow { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+  .radar .slotrow[hidden], .radar .slotinfo[hidden] { display: none; }
+  .radar .slotinfo { flex: 1; font-size: 14px; line-height: 1.3; font-variant-numeric: tabular-nums; }
   .radar .bar .spacer { flex: 1; }
   .radar { margin-top: 16px; }
   .radar > details > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 14px 16px; }
@@ -286,15 +289,18 @@
   <section class="panel radar"><details id="radarFold">
     <summary>
       <span class="mapicon"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5V4l-6 2.5L9 4z"/><path d="M9 4v13M15 6.5v13"/></svg></span>
-      <h2>Radar</h2>
+      <h2>Map</h2>
       <span class="glance" id="stormCount"></span>
       <span class="hint">Tap to open map</span><span class="chev" aria-hidden="true"></span>
     </summary>
     <div class="body">
-    <div class="bar" id="radarBar">
-      <button id="play" class="icon-btn" title="Play the last 50 minutes"></button>
-      <input type="range" id="scrub" min="0" max="10" value="10">
-      <span class="stamp" id="stamp">—</span>
+    <div class="bar slot">
+      <div class="slotrow" id="radarBar">
+        <button id="play" class="icon-btn" title="Play the last 50 minutes"></button>
+        <input type="range" id="scrub" min="0" max="10" value="10">
+        <span class="stamp" id="stamp">—</span>
+      </div>
+      <div class="slotinfo" id="slotInfo" hidden></div>
     </div>
     <div class="mapbox"><div id="map"></div><div id="mapNote" role="status" hidden></div></div>
     <div class="legend">
@@ -345,6 +351,7 @@ const CONFIG = {
   frameMs: 500,                      // speed of the radar loop
   refreshMinutes: 10,                // re-pull forecast + radar this often
   homeMiles: 25,                     // within this far of home, you show on the map as a house; farther away, a person
+  flashMiles: 10,                    // lightning flashes this close to you are counted above the map when radar is off
   nearbyMiles: 20,                   // "nearby" in the storm count under the map
   stormRangeKm: 5000,                // show storm tracks this far from home
   strongDbz: 50,                     // cells at least this intense (or with hail/rotation) are drawn; weaker ones are left off
@@ -1005,7 +1012,7 @@ function setPlaying(on) {
 }
 $('play').onclick = () => setPlaying(!playing);
 $('scrub').oninput = e => { setPlaying(false); showFrame(+e.target.value); };
-// With radar off, its play bar goes away too and nothing more is downloaded.
+// With radar off, its play bar makes way for fillSlot's text and nothing more is downloaded.
 let started = false;
 const radarBar = () => { $('radarBar').hidden = !map.hasLayer(radarToggle); };
 map.on('overlayadd overlayremove', e => {
@@ -1157,6 +1164,42 @@ function meteoNote() {        // a message on the map itself whenever the chosen
       : meteo.limit ? `The free ${what.replace('temperatures', 'temperature')} source is busy. Trying again in a minute.` : `Couldn't load ${what}. Trying again in a minute.`)
     : empty ? `Loading ${what}…` : '';
   $('mapNote').textContent = text; $('mapNote').hidden = !text;
+  fillSlot();
+}
+// The strip above the map: radar's play bar when radar is on, otherwise a line about the chosen view. Strike density and
+// storm tracks have nothing to add, so it stays blank for them (but keeps its space).
+function fillSlot() {
+  const v = layersCtl.view, radar = map.hasLayer(radarToggle);
+  $('slotInfo').hidden = radar;
+  $('slotInfo').textContent = radar ? '' : v === 'Wind' ? windSummary() : v === 'Temperature' ? tempSummary() : map.hasLayer(liveToggle) ? flashSummary() : '';
+}
+function acrossMap(sample) {      // sample(lat, lon) at an even spread of spots on the visible map
+  const size = map.getSize(), out = [];
+  if (!size.x || !size.y) return out;
+  for (let j = 0; j < 12; j++) for (let i = 0; i < 12; i++) {
+    const ll = map.containerPointToLatLng([(i + .5) * size.x / 12, (j + .5) * size.y / 12]), got = sample(ll.lat, ll.lng);
+    if (got != null) out.push(got);
+  }
+  return out;
+}
+const span = (list, unit) => { const lo = Math.round(Math.min(...list)), hi = Math.round(Math.max(...list)); return (lo === hi ? lo : `${lo} to ${hi}`) + unit; };
+function windSummary() {
+  const pts = wind.grid ? acrossMap(sampleGrid) : [];
+  if (!pts.length) return '';
+  const mean = k => pts.reduce((sum, x) => sum + x[k], 0) / pts.length, u = mean(0), v = mean(1), speed = mean(2);
+  const from = speed < 1 ? '' : Math.hypot(u, v) < speed * 0.6 ? ', from different directions' : `, mostly from the ${compass((Math.atan2(-u, -v) / RAD + 360) % 360)}`;
+  return `Wind on this map: ${span(pts.map(x => x[2]), ' mph')}${from} · gusts up to ${Math.round(Math.max(...pts.map(x => x[3])))} mph`;
+}
+function tempSummary() {
+  const pts = temps.grid ? acrossMap(tempAt) : [];
+  return pts.length ? `Temperatures on this map: ${span(pts, '°')}` : '';
+}
+function flashSummary() {
+  const now = Date.now(), R = CONFIG.flashMiles;
+  if (now - live.newest > 180000) return live.failed ? 'Lightning count unavailable right now' : 'Counting lightning near you…';
+  const start = Math.max(live.since, now - LIVE.fadeMs), ref = savedLocation() || CONFIG;     // since = when unbroken data begins
+  const n = live.flashes.filter(f => f.time >= start && distKm(ref.lat, ref.lon, f.lat, f.lon) <= R * 1.609344).length;
+  return `${n || 'No'} lightning flash${n === 1 ? '' : 'es'} within ${R} miles of you in the last ${Math.max(1, Math.round((now - start) / 60000))} min`;
 }
 
 // ---------- Temperature map (Open-Meteo, free, no key): a coarse grid of current temperatures, blended into smooth color with numbers on top ----------
@@ -1300,7 +1343,7 @@ const liveToggle = L.layerGroup();
 const liveRow = layersCtl.addRow({ key: 'liveFade', name: 'Lightning', pane: 'livePane', start: 100, layer: liveToggle, saved: 'liveOn', group: stormGroup });
 stormGroup.box.insertBefore(stormGroup.box.lastChild, stormGroup.box.children[2]);   // list it above strike density
 const BOLT = new Path2D('M1.5-7-4 1-.5 1-1.5 7 4-1.5.5-1.5Z');
-const live = { run: 0, sat: null, lastKey: '', flashes: [], newest: 0, failed: false, zooming: false, timer: 0, clock: 0, raf: 0, active: false, lib: null };
+const live = { run: 0, sat: null, lastKey: '', flashes: [], newest: 0, since: 0, failed: false, zooming: false, timer: 0, clock: 0, raf: 0, active: false, lib: null };
 
 function loadHdf5() {   // small reader for the satellite's file format, fetched only the first time it's needed
   return live.lib ||= new Promise((ok, no) => {
@@ -1345,6 +1388,8 @@ async function pollLive(run) {
     if (run !== live.run) return;                       // switched off or changed satellite while downloading
     const good = keys.filter((_, i) => got[i].status === 'fulfilled');
     if (keys.length && !good.length) throw got[0].reason;
+    if (after === floor) live.since = Date.now() - LIVE.backfillMs;    // first look, or a gap: the count near you starts over here
+    keys.forEach((k, i) => { if (got[i].status === 'rejected') live.since = Math.max(live.since, keyEnd(k)); });
     if (keys.length) {
       live.lastKey = keys[keys.length - 1];
       live.newest = Math.max(live.newest, keyEnd(good[good.length - 1]));
@@ -1365,6 +1410,7 @@ function stampLive() {
   const ago = age < 120 ? `${age} sec ago` : `${Math.round(age / 60)} min ago`;
   $('liveStamp').textContent = !live.newest ? (live.failed ? 'unavailable right now, retrying' : 'loading…')
     : live.failed || age > 180 ? `delayed: last update ${ago}` : `updated through ${ago}`;
+  fillSlot();
 }
 function drawLive() {
   const size = map.getSize(), dpr = window.devicePixelRatio || 1, now = Date.now();
@@ -1443,13 +1489,13 @@ async function fetchWind() {
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     lats.push((s + (n - s) * j / (ny - 1)).toFixed(2)); lons.push((w + (e - w) * i / (nx - 1)).toFixed(2));
   }
-  const res = await openMeteo(lats, lons, 'current=wind_speed_10m,wind_direction_10m&wind_speed_unit=mph');
-  const u = [], v = [], spd = [];
+  const res = await openMeteo(lats, lons, 'current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=mph');
+  const u = [], v = [], spd = [], gust = [];
   res.forEach(r => {
     const sp = r.current?.wind_speed_10m ?? 0, dir = (r.current?.wind_direction_10m ?? 0) * Math.PI / 180;  // dir = where it blows FROM
-    spd.push(sp); u.push(-sp * Math.sin(dir)); v.push(-sp * Math.cos(dir));
+    spd.push(sp); gust.push(r.current?.wind_gusts_10m ?? sp); u.push(-sp * Math.sin(dir)); v.push(-sp * Math.cos(dir));
   });
-  wind.grid = { s, n, w, e, nx, ny, u, v, spd };
+  wind.grid = { s, n, w, e, nx, ny, u, v, spd, gust };
   wind.gridZoom = map.getZoom();
   resetWindCanvas();
 }
@@ -1461,7 +1507,7 @@ function sampleGrid(lat, lon) {
   const x0 = Math.min(Math.floor(fx), g.nx - 2), y0 = Math.min(Math.floor(fy), g.ny - 2), tx = fx - x0, ty = fy - y0;
   const at = (arr, i, j) => arr[(y0 + j) * g.nx + x0 + i];
   const lerp = arr => (at(arr, 0, 0) * (1 - tx) + at(arr, 1, 0) * tx) * (1 - ty) + (at(arr, 0, 1) * (1 - tx) + at(arr, 1, 1) * tx) * ty;
-  return [lerp(g.u), lerp(g.v), lerp(g.spd)];
+  return [lerp(g.u), lerp(g.v), lerp(g.spd), lerp(g.gust)];
 }
 
 function resetWindCanvas() {
@@ -1549,6 +1595,8 @@ map.on('moveend', () => {
   }, 350);
 });
 windRow.apply();
+map.on('overlayadd overlayremove moveend resize', fillSlot);
+fillSlot();
 
 // ---------- Header location button: point the whole page (forecast, sun, map, alerts) at where you are ----------
 const atHome = () => CONFIG.lat === HOME.lat && CONFIG.lon === HOME.lon;
