@@ -156,6 +156,10 @@
   .hourly { display: flex; gap: 6px; margin-top: 12px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
   .hourly .hr { flex: 0 0 72px; scroll-snap-align: start; }
   @media (max-width: 600px) { .hourly .hr { flex-basis: 62px; } }
+  .fc-divider { flex: none; width: 22px; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .fc-divider i { flex: 1; width: 1px; background: var(--accent); opacity: .5; }
+  .fc-divider svg { flex: none; display: block; }   /* a triangle off each end of the line, pointing at the forecast */
+  .fc-divider span { writing-mode: vertical-rl; transform: rotate(180deg); color: var(--accent); font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
   .carousel { position: relative; }
   .carousel .nav { display: none; }
   @media (hover: hover) and (pointer: fine) {
@@ -171,7 +175,7 @@
   details.fold > summary::-webkit-details-marker { display: none; }
   details.fold > summary h2 { margin: 0; }
   details.fold > summary .glance { color: var(--text); font-size: 14px; flex: 1; }
-  details.fold > summary .chev { color: var(--muted); transition: transform .15s; }
+  details.fold > summary .chev { margin-left: auto; color: var(--muted); transition: transform .15s; }
   details.fold[open] > summary .chev { transform: rotate(90deg); }
   .hr .t { color: var(--muted); font-size: 12px; }
   .hr .i { font-size: 24px; margin: 4px 0; }
@@ -228,7 +232,7 @@
     <section class="panel now" id="now"><h2>What it feels like right now</h2><div class="muted">Loading…</div></section>
 
     <section class="panel"><details class="fold" id="hourlyFold" open>
-      <summary><h2>Next 24 hours</h2><span class="glance" id="hourlyGlance">Loading…</span><span class="chev">▸</span></summary>
+      <summary><h2>Next 24 hours</h2><span class="chev">▸</span></summary>
       <div class="carousel">
         <button class="nav prev" id="hrPrev" type="button" aria-label="Earlier hours" hidden><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg></button>
         <div class="hourly" id="hourly" tabindex="0" role="group" aria-label="Hourly forecast"></div>
@@ -452,12 +456,16 @@ async function loadWeather() {
     ]);
     const { stationId, stationName, obs, note } = await nearestFreshObs(stations.features);
 
+    // The Weather Service's hourly list can still start with hours that have already ended; begin at the current one.
+    const allHours = hourly.properties.periods, upcoming = allHours.filter(p => new Date(p.endTime) > Date.now());
+    const hours = upcoming.length ? upcoming : allHours;
+
     // Each section draws on its own, so one hiccup can't blank the rest of the page.
     const safely = (name, fn) => { try { fn(); } catch (e) { console.error(name, e); problems.push(name); } };
     const problems = [];
-    safely('current conditions', () => renderNow(obs, hourly.properties.periods[0], stationName, note));
+    safely('current conditions', () => renderNow(obs, hours[0], stationName, note));
     loadPressureTrend(stationId).catch(e => console.warn('Pressure trend unavailable', e));
-    safely('24-hour forecast', () => renderHourly(hourly.properties.periods));
+    safely('24-hour forecast', () => renderHourly(hours, cToF(obs.temperature?.value)));
     safely('7-day forecast', () => renderDaily(daily.properties.periods));
     safely('forecast card', () => renderToday(daily.properties.periods));
     loadDiscussion(points.gridId).catch(e => console.warn('Forecast discussion unavailable', e));
@@ -528,19 +536,17 @@ async function loadPressureTrend(stationId) {
      change >= 0.02 ? ' — rising pressure usually means fair, settling weather' : '');
 }
 
-function renderHourly(periods) {
-  const next = periods.slice(0, 24), temps = next.map(p => p.temperature);
-  const maxPop = Math.max(0, ...next.map(p => p.probabilityOfPrecipitation?.value || 0));
-  const wettest = next.find(p => (p.probabilityOfPrecipitation?.value || 0) === maxPop);
-  $('hourlyGlance').textContent = `${Math.min(...temps)}° to ${Math.max(...temps)}° · ` +
-    (maxPop >= 20 ? `💧 up to ${maxPop}% around ${fmtTime(wettest.startTime, { weekday: 'short', hour: 'numeric' })}` : 'No rain to speak of');
-  $('hourly').innerHTML = periods.slice(0, 24).map((p, i) => {
+function renderHourly(periods, actual) {
+  // "Now" shows the station's real reading, same as the top card; the hours after it are forecasts.
+  const next = periods.slice(0, 24).map((p, i) => i === 0 && actual != null ? { ...p, temperature: Math.round(actual) } : p);
+  $('hourly').innerHTML = next.map((p, i) => {
     const pop = p.probabilityOfPrecipitation?.value;
     return `<div class="hr${p.isDaytime ? '' : ' night'}">
       <div class="t">${i === 0 ? 'Now' : fmtTime(p.startTime, { hour: 'numeric' })}</div>
       <div class="i" title="${esc(p.shortForecast)}">${icon(p.shortForecast, p.isDaytime)}</div>
       <div class="d">${p.temperature}°</div>
-      <div class="p">${pop ? '💧' + pop + '%' : ''}</div></div>`;
+      <div class="p">${pop ? '💧' + pop + '%' : ''}</div></div>` +
+      (i === 0 && actual != null ? '<div class="fc-divider"><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 8 5 0 10Z" fill="var(--accent)"/></svg><i></i><span>Forecast</span><i></i><svg width="8" height="10" viewBox="0 0 8 10" aria-hidden="true"><path d="M0 0 8 5 0 10Z" fill="var(--accent)"/></svg></div>' : '');   // real reading | forecasts
   }).join('');
   hourlyArrows();
 }
