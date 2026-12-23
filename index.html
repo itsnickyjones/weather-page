@@ -159,6 +159,7 @@
   .lay-row input[type=range] { flex: 1; min-width: 0; width: 0; margin: 0; accent-color: #1a73e8; }
   .lay-row input[type=range]:disabled { opacity: .3; }
   .radar .stamp { font-variant-numeric: tabular-nums; color: var(--text); font-size: 13px; text-align: right; white-space: nowrap; }
+  #warnLegend .wk { margin-left: 8px; white-space: nowrap; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 14px; border-top: 1px solid var(--line);
     color: var(--muted); font-size: 12px; }
   .legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #fff;
@@ -302,7 +303,7 @@
       <span class="trk"><svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M1 6 18 1Q20 6 18 11Z" fill="#e0301e" fill-opacity=".55" stroke="#e0301e"/></svg>Rotation</span>
       <span class="trk"><svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M1 6 18 1Q20 6 18 11Z" fill="#b03ad6" fill-opacity=".55" stroke="#b03ad6"/></svg>Possible tornado</span>
       <span class="trk">Cone = likely path, next hour (lines every 15 min; estimate). Tap for details. Dot = barely moving</span>
-      <span id="warnLegend" hidden><span class="box" style="border-color:#e0301e"></span>Warning area (tap for details)</span>
+      <span id="warnLegend" hidden></span>
       <span id="tempLegend" hidden>Temperature <span class="tscale" id="tempScale"></span> <span id="tempStamp">loading…</span></span>
       <span id="ltgLegend" hidden>Strike density <span class="wscale"><i style="background:#ffe800"></i><i style="background:#ff9a00"></i><i style="background:#d0021b"></i><i style="background:#b000b0"></i></span> low → high · <span id="ltgStamp">loading…</span></span>
       <span id="liveLegend" hidden><svg width="12" height="16" viewBox="-6 -8 12 16" aria-hidden="true" style="vertical-align:-3px;margin-right:4px"><path d="M1.5-7-4 1-.5 1-1.5 7 4-1.5.5-1.5Z" fill="#fff200" stroke="#eee" stroke-width=".8"/></svg>Flash in the last minute · <span class="dot weak" style="background:#ffd800"></span>older, fading over 10 min · seen from space, so spots are approximate · <span id="liveStamp">loading…</span></span>
@@ -350,7 +351,6 @@ const CONFIG = {
   coneDegrees: 15,                   // how far a storm's path cone spreads to each side
   slowMph: 10,                       // slower than this, the cone is too tiny to see, so the storm is a dot instead
   mergeKm: 15,                       // cells this close from different radars count as the same storm
-  warningStates: 'MO,KS',            // draw warning outlines for these states
   smoothRadar: true,                 // soften the blocky radar pixels
 };
 // ==================================================
@@ -1099,24 +1099,33 @@ async function loadStorms() {
     (strong.length ? ` · ${strong.length} on the map` : '');
 }
 
-const warnColor = ev => /tornado/i.test(ev) ? '#e0301e' : /severe thunderstorm/i.test(ev) ? '#ff8c1a'
-  : /flood/i.test(ev) ? '#1e9e4a' : /winter|snow|ice|blizzard/i.test(ev) ? '#3a7bd5' : '#8a5cd6';
+// Most urgent first: that's also the order in the key, and which outline is drawn on top.
+const WARN_KINDS = [
+  { name: 'Tornado', test: /tornado/i, color: '#e0301e' }, { name: 'Severe storm', test: /severe thunderstorm|extreme wind/i, color: '#ff8c1a' },
+  { name: 'Flood', test: /flood/i, color: '#1e9e4a' }, { name: 'Winter', test: /winter|snow|ice|blizzard/i, color: '#3a7bd5' }, { name: 'Other', test: /./, color: '#8a5cd6' }];
+const warnKind = ev => WARN_KINDS.findIndex(k => k.test.test(ev));
+map.createPane('warnPane').style.zIndex = 415;         // outlines sit above the storm cones; only the line itself catches taps there
+// Nationwide, but only the kinds that come with an outline: every active alert together would be a download of several MB.
+const OUTLINED = ['Tornado Warning', 'Severe Thunderstorm Warning', 'Extreme Wind Warning', 'Flash Flood Warning', 'Flood Warning', 'Flood Advisory',
+  'Snow Squall Warning', 'Dust Storm Warning', 'Special Marine Warning', 'Special Weather Statement'];
 async function loadWarnings() {
-  const data = await getJSON(`${NWS}/alerts/active?area=${CONFIG.warningStates}`);
+  const data = await getJSON(`${NWS}/alerts/active?status=actual&event=${encodeURIComponent(OUTLINED.join(','))}`);
   warnLayer.clearLayers();
-  data.features.filter(f => f.geometry).forEach(f => {
-    const a = f.properties, c = warnColor(a.event), until = a.ends || a.expires;
-    L.geoJSON(f, { style: { color: c, weight: 2.5, fillColor: c, fillOpacity: 0.08 } })
+  data.features.filter(f => f.geometry).sort((a, b) => warnKind(b.properties.event) - warnKind(a.properties.event)).forEach(f => {
+    const a = f.properties, kind = warnKind(a.event), color = WARN_KINDS[kind].color, until = a.ends || a.expires;
+    const line = (color, weight) => L.geoJSON(f, { pane: 'warnPane', style: { color, weight, opacity: 1, fill: false } });
+    const g = L.featureGroup([L.geoJSON(f, { style: { stroke: false, fillColor: color, fillOpacity: 0.1 } }), line('#fff', 7), line(color, 3.5)])
       .bindPopup(`<b>${esc(a.event)}</b><br>${until ? 'Until ' + fmtTime(until, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + '<br>' : ''}
-        <span style="color:#777">${esc(a.areaDesc)}</span>`)
-      .addTo(warnLayer);
+        <span style="color:#777">${esc(a.areaDesc)}</span>`);
+    g.kind = kind;
+    g.addTo(warnLayer);
   });
   warnLegend();
 }
-function warnLegend() {        // the key entry shows only while a warning outline is on the visible part of the map
-  const view = map.getBounds(), seen = warnLayer.getLayers().filter(l => view.intersects(l.getBounds()));
-  $('warnLegend').hidden = !seen.length;
-  if (seen.length) $('warnLegend').firstChild.style.borderColor = seen[0].getLayers()[0].options.color;
+function warnLegend() {        // the key lists only the kinds of warning on the visible part of the map
+  const view = map.getBounds(), seen = new Set(warnLayer.getLayers().filter(g => view.intersects(g.getBounds())).map(g => g.kind));
+  $('warnLegend').hidden = !seen.size;
+  $('warnLegend').innerHTML = 'Warnings (tap an outline): ' + WARN_KINDS.map((k, i) => seen.has(i) ? `<span class="wk"><span class="box" style="border-color:${k.color}"></span>${k.name}</span>` : '').join('');
 }
 map.on('moveend resize', warnLegend);
 
