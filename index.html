@@ -567,19 +567,10 @@ function smoothRadar() {   // blur the whole radar pane at once, so tile edges d
 }
 map.on('zoomend', smoothRadar); smoothRadar();
 map.createPane('labels'); map.getPane('labels').style.zIndex = 450; map.getPane('labels').style.pointerEvents = 'none';
-// ---- Map styles (all free Esri basemaps, no key). Labels sit ABOVE the radar where the style has a separate label layer.
-const esri = (svc, opts = {}) => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${svc}/MapServer/tile/{z}/{y}/{x}`, { maxZoom: 16, ...opts });
-const STYLES = {
-  'Light gray': L.layerGroup([esri('Canvas/World_Light_Gray_Base'), esri('Canvas/World_Light_Gray_Reference', { pane: 'labels' })]),
-  'Dark gray':  L.layerGroup([esri('Canvas/World_Dark_Gray_Base'),  esri('Canvas/World_Dark_Gray_Reference',  { pane: 'labels' })]),
-  'Street':     esri('World_Street_Map'),
-  'Topographic': esri('World_Topo_Map'),
-  'Satellite':  L.layerGroup([esri('World_Imagery'), esri('Reference/World_Boundaries_and_Places', { pane: 'labels' })]),
-};
-const savedStyle = localStorage.getItem('mapStyle');
-(STYLES[savedStyle] || STYLES['Light gray']).addTo(map);
-const layersCtl = L.control.layers(STYLES, null, { position: 'topright', collapsed: true }).addTo(map);
-map.on('baselayerchange', e => localStorage.setItem('mapStyle', e.name));   // remember your pick
+// Street map (free Esri basemap, no key). The menu at the top right holds just the overlays: lightning and wind.
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 }).addTo(map);
+const layersCtl = L.control.layers(null, null, { position: 'topright', collapsed: true }).addTo(map);
+try { localStorage.removeItem('mapStyle'); } catch {}   // left over from when there were several map styles
 
 // Redraw tiles whenever the map's box changes size (e.g. when the panel beside it fills in).
 new ResizeObserver(() => map.invalidateSize()).observe($('map'));
