@@ -69,6 +69,24 @@
   .stat.wind svg { flex: none; margin-top: -6px; }
   .trend { font-size: 13px; color: var(--muted); white-space: nowrap; cursor: help; }
   .trend.down { color: var(--warm); } .trend.up { color: var(--cold); }
+  /* Moon: a little night sky with a violet-to-gold border and twinkling sparkles on its corners */
+  .moon { position: relative; display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 12px 16px; border: 1.5px solid transparent; border-radius: 14px;
+    background:
+      radial-gradient(circle at 38% 24%, rgba(255,255,255,.75) 0 .8px, transparent 1.4px) padding-box, radial-gradient(circle at 47% 78%, rgba(255,255,255,.5) 0 .7px, transparent 1.3px) padding-box,
+      radial-gradient(circle at 56% 34%, rgba(243,217,139,.8) 0 1px, transparent 1.6px) padding-box, radial-gradient(circle at 64% 70%, rgba(255,255,255,.6) 0 .8px, transparent 1.4px) padding-box,
+      radial-gradient(circle at 71% 20%, rgba(200,180,255,.8) 0 .9px, transparent 1.5px) padding-box, radial-gradient(circle at 97% 82%, rgba(255,255,255,.5) 0 .7px, transparent 1.3px) padding-box,
+      radial-gradient(circle at 34px 50%, rgba(241,236,217,.16), transparent 90px) padding-box,
+      linear-gradient(110deg, #1d1b38, #251d42 55%, #1a2140) padding-box,
+      linear-gradient(110deg, #a98bff, #f3d98b 28%, #ff9ed2 52%, #8fb4ff 76%, #f3d98b) border-box;
+    box-shadow: 0 0 18px rgba(169,139,255,.28); }
+  .moon::before, .moon::after { content: '✦'; position: absolute; color: #f8e4a4; line-height: 1; text-shadow: 0 0 8px #f3d98b; animation: twinkle 3.6s ease-in-out infinite; }
+  .moon::before { top: -10px; left: 16px; font-size: 17px; }
+  .moon::after { bottom: -8px; right: 18px; font-size: 14px; animation-delay: -1.8s; }
+  @keyframes twinkle { 50% { opacity: .35; transform: scale(.75) rotate(20deg); } }
+  @media (prefers-reduced-motion: reduce) { .moon::before, .moon::after { animation: none; } }
+  .moon svg { flex: none; filter: drop-shadow(0 0 6px rgba(241,236,217,.35)); }
+  .moon .k { color: #b9b3d6; font-size: 12px; } .moon .v { font-size: 16px; }
+  .moon .next { margin-left: auto; text-align: right; }
   .sun { margin-top: 14px; color: var(--muted); font-size: 13px; }
   .sunarc { width: 100%; max-width: 440px; height: auto; margin: 16px auto 0; display: block; }
   .sunarc .sa-t { fill: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -93,6 +111,7 @@
     .now .stat, .now .stat:nth-child(2), .now .stat:last-child { grid-column: span 12; grid-row: 4; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
     .stat.rain .tip { right: auto; left: 0; }
     .now .stat.wind { grid-area: 2 / 22 / 4 / 40; margin: 0; padding: 0; border: 0; }
+    .now > .moon { grid-row: 5; } .now > .sun { grid-row: 6; }
     .now > .sunarc { grid-area: 2 / 40 / 4 / 61; margin: 0; max-width: 320px; align-self: center; justify-self: end; }
   }
 
@@ -174,6 +193,11 @@
   details.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 12px; }
   details.fold > summary::-webkit-details-marker { display: none; }
   details.fold > summary h2 { margin: 0; }
+  .foldbody { margin-top: 12px; }
+  .chev { flex: none; align-self: center; width: 22px; height: 22px; background: currentColor;   /* fold arrow, drawn as a mask so it takes the text color */
+    --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5l7 7-7 7'/%3E%3C/svg%3E");
+    -webkit-mask: var(--arrow) center / contain no-repeat; mask: var(--arrow) center / contain no-repeat; }
+  summary:hover > .chev { color: var(--accent) !important; }
   details.fold > summary .glance { color: var(--text); font-size: 14px; flex: 1; }
   details.fold > summary .chev { margin-left: auto; color: var(--muted); transition: transform .15s; }
   details.fold[open] > summary .chev { transform: rotate(90deg); }
@@ -232,7 +256,7 @@
     <section class="panel now" id="now"><h2>What it feels like right now</h2><div class="muted">Loading…</div></section>
 
     <section class="panel"><details class="fold" id="hourlyFold" open>
-      <summary><h2>Next 24 hours</h2><span class="chev">▸</span></summary>
+      <summary><h2>Next 24 hours</h2><span class="chev" aria-hidden="true"></span></summary>
       <div class="carousel">
         <button class="nav prev" id="hrPrev" type="button" aria-label="Earlier hours" hidden><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg></button>
         <div class="hourly" id="hourly" tabindex="0" role="group" aria-label="Hourly forecast"></div>
@@ -246,7 +270,7 @@
       <span class="mapicon"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M9 4 3 6.5v13L9 17l6 2.5 6-2.5V4l-6 2.5L9 4z"/><path d="M9 4v13M15 6.5v13"/></svg></span>
       <h2>Radar</h2>
       <span class="glance" id="stormCount"></span>
-      <span class="hint">Tap to open map</span><span class="chev">▸</span>
+      <span class="hint">Tap to open map</span><span class="chev" aria-hidden="true"></span>
     </summary>
     <div class="body">
     <div class="bar">
@@ -269,13 +293,19 @@
     </div>
   </details></section>
 
-  <section class="panel today" id="today"><h2>Forecast</h2><div id="todayBody">Loading…</div>
+  <section class="panel today" id="today"><details class="fold" id="todayFold" open>
+    <summary><h2>Forecast</h2><span class="chev" aria-hidden="true"></span></summary>
+    <div class="foldbody"><div id="todayBody">Loading…</div>
     <div class="keys" id="keys" hidden></div>
     <details class="afd" id="afd" hidden><summary>Read the forecasters' discussion</summary><div id="afdBody"></div></details>
+    </div></details>
   </section>
 
   <div class="row2">
-    <section class="panel"><h2>7-day forecast</h2><div class="daily" id="daily">Loading…</div></section>
+    <section class="panel"><details class="fold" id="dailyFold" open>
+      <summary><h2>7-day forecast</h2><span class="chev" aria-hidden="true"></span></summary>
+      <div class="daily foldbody" id="daily">Loading…</div>
+    </details></section>
   </div>
 
   <footer>
@@ -345,7 +375,8 @@ function windStat(mph, gust, deg, hour) {
   const from = calm ? 'Calm' : deg == null ? 'Direction varies' : 'From ' + compass(deg), gusts = gust ? `Gusts ${Math.round(gust)} mph` : '';
   const ticks = [0, 45, 90, 135, 180, 225, 270, 315].map(a => `<path d="M0-37V${a % 90 ? -34.5 : -32}" transform="rotate(${a})"/>`).join('');
   const arrow = calm || deg == null ? '<circle r="17" fill="var(--accent)"/>'
-    : `<path d="M0 33 14.5 9A17 17 0 0 0 5-16.2V-28L0-24-5-28V-16.2A17 17 0 0 0-14.5 9Z" transform="rotate(${deg})" fill="var(--accent)" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round"/>`;
+    : `<g transform="rotate(${deg})" stroke="var(--accent)" stroke-linejoin="round" stroke-linecap="round"><path d="M0 23 16.5-11H-16.5Z" fill="var(--accent)" stroke-width="8"/>` +   // thick round stroke = soft corners
+      '<path d="M0-21V-32M-9-21V-28M9-21V-28" fill="none" stroke-width="2.6" opacity=".75"/></g>';   // streaks trail behind, on the side the wind comes from
   return `<div class="stat wind"><svg viewBox="-39 -50 78 89" width="92" height="105" role="img" aria-label="${esc(`Wind ${speed} mph. ${from}.${gusts ? ' ' + gusts + '.' : ''}`)}">
       <circle r="37" fill="var(--panel2)" stroke="var(--line)" stroke-width="1.5"/><g stroke="var(--muted)" stroke-width="1.3">${ticks}</g>
       <text y="-41" text-anchor="middle" font-size="9" font-weight="600" fill="var(--muted)">N</text>${arrow}
@@ -391,6 +422,48 @@ function sunTimes([y, m, dd], lat, lon) {
   return { rise: toDate(720 - 4 * (lon + ha) - eq), set: toDate(720 - 4 * (lon - ha) - eq) };
 }
 
+// Moon phase and sign, worked out from the main terms of the standard (Meeus) formulas, so no data source is needed.
+const ZODIAC = ['Aries','Taurus','Gemini','Cancer','Leo','Virgo','Libra','Scorpio','Sagittarius','Capricorn','Aquarius','Pisces'];
+const LUNAR_DAY = 864e5 / 12.1907;                      // ms for the moon to pull 1 degree ahead of the sun, on average
+function moonAt(ms) {
+  const T = (ms / 864e5 + 2440587.5 - 2451545) / 36525, sin = d => Math.sin(d * Math.PI / 180), mod = x => ((x % 360) + 360) % 360;
+  const D = 297.8501921 + 445267.1114034 * T, M = 357.5291092 + 35999.0502909 * T, A = 134.9633964 + 477198.8675055 * T, F = 93.272095 + 483202.0175233 * T;
+  const lon = 218.3164477 + 481267.88123421 * T + 6.289 * sin(A) + 1.274 * sin(2 * D - A) + 0.658 * sin(2 * D) + 0.214 * sin(2 * A) - 0.185 * sin(M)
+    - 0.114 * sin(2 * F) + 0.059 * sin(2 * D - 2 * A) + 0.057 * sin(2 * D - M - A) + 0.053 * sin(2 * D + A) + 0.046 * sin(2 * D - M)
+    - 0.041 * sin(M - A) - 0.035 * sin(D) - 0.030 * sin(M + A);
+  const sun = 280.46646 + 36000.76983 * T + 1.9146 * sin(M) + 0.02 * sin(2 * M);
+  const ahead = mod(lon - sun);                         // 0 new, 90 first quarter, 180 full, 270 last quarter
+  return { lon: mod(lon), ahead, lit: (1 - Math.cos(ahead * Math.PI / 180)) / 2 };
+}
+// The moment closest to "ms" when the moon is exactly "target" degrees ahead of the sun.
+function moonMoment(target, ms) {
+  for (let i = 0; i < 6; i++) ms += (((target - moonAt(ms).ahead + 540) % 360 + 360) % 360 - 180) * LUNAR_DAY;
+  return ms;
+}
+function moonRow() {
+  const now = Date.now(), m = moonAt(now), dayNum = ms => { const [y, mo, d] = localYMD(ms); return Date.UTC(y, mo - 1, d) / 864e5; };
+  const exact = [[0, 'New moon'], [90, 'First quarter'], [180, 'Full moon'], [270, 'Last quarter']].find(([deg]) => dayNum(moonMoment(deg, now)) === dayNum(now));
+  const name = exact ? exact[1] : m.ahead < 90 ? 'Waxing crescent' : m.ahead < 180 ? 'Waxing gibbous' : m.ahead < 270 ? 'Waning gibbous' : 'Waning crescent';
+  // Next up: whichever comes first, full or new (skipping one that's happening today).
+  const next = [[0, 'New moon'], [180, 'Full moon']].map(([deg, label]) => {
+    let t = moonMoment(deg, now);
+    if (dayNum(t) <= dayNum(now)) t = moonMoment(deg, t + 29.53 * 864e5);
+    return { label, t };
+  }).sort((a, b) => a.t - b.t)[0];
+  const days = dayNum(next.t) - dayNum(now);
+  const when = days === 1 ? 'Tomorrow' : fmtTime(next.t, { weekday: 'short', month: 'short', day: 'numeric' });
+  const sign = ZODIAC[Math.floor(m.lon / 30)], lit = `${Math.round(m.lit * 100)}% lit`;
+  // Lit part: an outer half circle plus the curved edge of the shadow. Mirrored when waning, and again south of the equator.
+  const edge = (20 * Math.abs(Math.cos(m.ahead * Math.PI / 180))).toFixed(2), gibbous = m.ahead > 90 && m.ahead < 270;
+  const flip = (m.ahead > 180) !== (CONFIG.lat < 0) ? -1 : 1;
+  return `<div class="moon"><svg viewBox="-23 -23 46 46" width="46" height="46" role="img" aria-label="${name}, ${lit}">
+      <circle r="20" fill="#2b3440" stroke="#3d4957"/>
+      <path d="M0-20A20 20 0 0 1 0 20A${edge} 20 0 0 ${gibbous ? 1 : 0} 0-20Z" transform="scale(${flip} 1)" fill="#f1ecd9"/>
+      <g fill="#000" opacity=".09"><circle cx="-6" cy="-7" r="5"/><circle cx="6" cy="-3" r="3.4"/><circle cx="-3" cy="7" r="3.8"/><circle cx="8" cy="8" r="2.6"/><circle cx="-12" cy="3" r="2.2"/></g></svg>
+    <div><div class="v">${name}</div><div class="k">${lit} · Moon in ${sign}</div></div>
+    <div class="next"><div class="k">${next.label}</div><div class="v">${when}</div></div></div>`;
+}
+
 // Sun arc: sunrise on the left, sunset on the right, the sun sitting where it is in the sky right now.
 function sunArc() {
   const now = Date.now(), t = { hour: 'numeric', minute: '2-digit' };
@@ -405,16 +478,19 @@ function sunArc() {
   const abs = Math.abs(delta), diff = [Math.floor(abs / 60) && Math.floor(abs / 60) + 'm', abs % 60 && abs % 60 + 's'].filter(Boolean).join(' ');
   const change = delta === 0 ? 'same as yesterday' : `${diff} ${delta > 0 ? 'more' : 'less'} than yesterday`;
 
+  const halfSun = (x, color) => `<path d="M${x - 8} ${base}a8 8 0 0 1 16 0Z" fill="${color}"/>`;   // sitting on the horizon
+
   return `<svg class="sunarc" viewBox="0 0 ${W} 102" role="img" aria-label="Sunrise ${fmtTime(rise, t)}, sunset ${fmtTime(set, t)}, ${dur(len)} of daylight, ${change}">
     <defs><linearGradient id="sunfill" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffb070" stop-opacity=".45"/><stop offset="1" stop-color="#ffb070" stop-opacity="0"/></linearGradient></defs>
+      <stop offset="0" stop-color="#ffb070" stop-opacity=".45"/><stop offset="1" stop-color="#ffb070" stop-opacity="0"/></linearGradient>
+      <clipPath id="sky"><rect width="${W}" height="${base}"/></clipPath></defs>
     <path d="M${x0} ${base} A${rx} ${ry} 0 0 1 ${x1} ${base}" fill="none" stroke="#3a4a5a" stroke-width="2" stroke-dasharray="3 5"/>
     ${day ? `<path d="M${x0} ${base} A${rx} ${ry} 0 0 1 ${sx.toFixed(1)} ${sy.toFixed(1)} L${sx.toFixed(1)} ${base} Z" fill="url(#sunfill)"/>
              <path d="M${x0} ${base} A${rx} ${ry} 0 0 1 ${sx.toFixed(1)} ${sy.toFixed(1)}" fill="none" stroke="#ffb070" stroke-width="2.5"/>` : ''}
     <line x1="10" y1="${base}" x2="${W - 10}" y2="${base}" stroke="#2a3744" stroke-width="1.5"/>
-    <circle cx="${x0}" cy="${base}" r="3.5" fill="#ffb070"/><circle cx="${x1}" cy="${base}" r="3.5" fill="#ff8a5c"/>
-    ${day ? `<circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="13" fill="#ffcf5c" opacity=".25"/>
-             <circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="7.5" fill="#ffcf5c"/>` : ''}
+    ${halfSun(x0, "#ffb070")}${halfSun(x1, "#ff8a5c")}
+    ${day ? `<g clip-path="url(#sky)"><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="15" fill="#ffcf5c" opacity=".25"/>
+             <circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="9" fill="#ffcf5c"/></g>` : ''}
     <text x="${x0}" y="${base + 20}" text-anchor="middle" class="sa-t">${fmtTime(rise, t)}</text>
     <text x="${x0}" y="${base + 33}" text-anchor="middle" class="sa-k">Sunrise</text>
     <text x="${x1}" y="${base + 20}" text-anchor="middle" class="sa-t">${fmtTime(set, t)}</text>
@@ -510,6 +586,7 @@ function renderNow(o, firstHour, stationName, note) {
       <div class="stat"><div class="k">Pressure</div><div class="v">${pres == null ? '—' : pres.toFixed(2) + ' in'} <span id="presTrend" class="trend"></span></div></div>
     </div>
     ${sunArc()}
+    ${moonRow()}
     <div class="sun">Observed at ${esc(stationName)}, ${o.timestamp ? fmtTime(o.timestamp, t) : '—'}${note ? `<br>${esc(note)}` : ''}</div>`;
 }
 
@@ -550,6 +627,13 @@ function renderHourly(periods, actual) {
   }).join('');
   hourlyArrows();
 }
+
+// Folding cards start open and remember, in this browser, which ones you've closed.
+['hourlyFold', 'todayFold', 'dailyFold'].forEach(id => {
+  const el = $(id), key = id + 'Closed';
+  try { if (localStorage.getItem(key)) el.open = false; } catch {}
+  el.addEventListener('toggle', () => { try { el.open ? localStorage.removeItem(key) : localStorage.setItem(key, '1'); } catch {} });
+});
 
 // Carousel arrows: each click moves most of a screenful, and an arrow hides when there's nothing more that way.
 function hourlyArrows() {
