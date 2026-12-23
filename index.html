@@ -84,10 +84,20 @@
   .radar > details[open] > summary .chev { transform: rotate(90deg); }
   .radar > details[open] > summary { border-bottom: 1px solid var(--line); }
   .radar .body { display: flex; flex-direction: column; }
-  .radar .bar input[type=range] { flex: 1 1 90px; max-width: 160px; min-width: 70px; accent-color: var(--accent); }
-  .radar .fade { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
-  .radar .fade[hidden] { display: none; }
-  .radar .bar .fade input[type=range] { flex: 0 1 90px; width: 90px; }
+  .radar .bar input[type=range] { flex: 1 1 90px; min-width: 70px; accent-color: var(--accent); }
+  .lay-ctl { position: relative; }
+  .lay-btn { width: 40px; height: 40px; border-radius: 8px; background: #fff; border: 0; padding: 0; color: #444; cursor: pointer;
+    box-shadow: 0 1px 4px rgba(0,0,0,.3); display: grid; place-items: center; }
+  .lay-btn:hover { background: #f4f4f4; color: #222; }
+  .lay-panel { position: absolute; top: 46px; right: 0; width: 236px; background: #fff; color: #222; border-radius: 10px; padding: 6px 12px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.35); font-size: 14px; }
+  .lay-panel[hidden] { display: none; }
+  .lay-row { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+  .lay-row label { display: flex; align-items: center; gap: 7px; flex: 0 0 112px; }
+  .lay-row label.on { cursor: pointer; }
+  .lay-row input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: #1a73e8; }
+  .lay-row input[type=range] { flex: 1; min-width: 0; width: 0; margin: 0; accent-color: #1a73e8; }
+  .lay-row input[type=range]:disabled { opacity: .3; }
   .radar .stamp { font-variant-numeric: tabular-nums; color: var(--text); font-size: 13px; text-align: right; white-space: nowrap; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 14px; border-top: 1px solid var(--line);
     color: var(--muted); font-size: 12px; }
@@ -194,9 +204,6 @@
     </summary>
     <div class="body">
     <div class="bar">
-      <label class="fade" title="How strongly storms show on the map">Storms <input type="range" id="trackFade" min="0" max="100" step="5" value="60" aria-label="Storm visibility"></label>
-      <label class="fade" id="ltgFadeBox" title="How strongly lightning shows on the map" hidden>Lightning <input type="range" id="ltgFade" min="0" max="100" step="5" value="100" aria-label="Lightning visibility"></label>
-      <span class="spacer"></span>
       <button id="play" class="icon-btn" title="Play the last 50 minutes"></button>
       <input type="range" id="scrub" min="0" max="10" value="10">
       <span class="stamp" id="stamp">—</span>
@@ -567,9 +574,47 @@ function smoothRadar() {   // blur the whole radar pane at once, so tile edges d
 }
 map.on('zoomend', smoothRadar); smoothRadar();
 map.createPane('labels'); map.getPane('labels').style.zIndex = 450; map.getPane('labels').style.pointerEvents = 'none';
-// Street map (free Esri basemap, no key). The menu at the top right holds just the overlays: lightning and wind.
+// Street map (free Esri basemap, no key).
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16 }).addTo(map);
-const layersCtl = L.control.layers(null, null, { position: 'topright', collapsed: true }).addTo(map);
+// Layers menu (top right): one row per layer, each with its own see-through slider. Optional layers also get a checkbox.
+const LayersMenu = L.Control.extend({
+  options: { position: 'topright' },
+  onAdd() {
+    const box = L.DomUtil.create('div', 'lay-ctl');
+    this.btn = L.DomUtil.create('button', 'lay-btn', box);
+    this.btn.type = 'button'; this.btn.title = 'Layers and transparency';
+    this.btn.setAttribute('aria-label', this.btn.title); this.btn.setAttribute('aria-expanded', 'false');
+    this.btn.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3 2.5 8 12 13l9.5-5z"/><path d="M2.5 12.5 12 17.5l9.5-5M2.5 17 12 22l9.5-5"/></svg>';
+    this.panel = L.DomUtil.create('div', 'lay-panel', box); this.panel.hidden = true;
+    L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
+    L.DomEvent.on(this.btn, 'click', () => this.open(this.panel.hidden));
+    L.DomEvent.on(box, 'keydown', e => { if (e.key === 'Escape') { this.open(false); this.btn.focus(); } });
+    return box;
+  },
+  open(on) { this.panel.hidden = !on; this.btn.setAttribute('aria-expanded', String(on)); },
+  // key: where the slider's setting is saved · pane: the map pane it fades · layer: optional layer switched by a checkbox
+  addRow({ key, name, pane, start, layer }) {
+    const row = L.DomUtil.create('div', 'lay-row', this.panel), label = L.DomUtil.create('label', layer ? 'on' : '', row);
+    const range = L.DomUtil.create('input', '', row), el = map.getPane(pane);
+    let check = null;
+    if (layer) { check = L.DomUtil.create('input', '', label); check.type = 'checkbox'; }
+    label.append(name);
+    Object.assign(range, { type: 'range', id: key, min: 0, max: 100, step: 5, value: start, title: `How strongly ${name.toLowerCase()} shows` });
+    range.setAttribute('aria-label', `${name} visibility`);
+    try { const v = localStorage.getItem(key); if (v !== null) range.value = v; } catch {}
+    const fade = () => { el.style.opacity = range.value / 100; el.style.visibility = +range.value ? '' : 'hidden'; };  // hidden = can't catch taps
+    fade();
+    range.oninput = () => { fade(); try { localStorage.setItem(key, range.value); } catch {} };
+    if (!layer) return;
+    const sync = () => { check.checked = map.hasLayer(layer); range.disabled = !check.checked; };
+    check.onchange = () => check.checked ? layer.addTo(map) : layer.removeFrom(map);
+    layer.on('add remove', e => { sync(); map.fire(e.type === 'add' ? 'overlayadd' : 'overlayremove', { layer, name }); });
+    sync();
+  },
+});
+const layersCtl = new LayersMenu().addTo(map);
+map.on('click', () => layersCtl.open(false));
+layersCtl.addRow({ key: 'radarFade', name: 'Radar', pane: 'radarPane', start: 70 });
 try { localStorage.removeItem('mapStyle'); } catch {}   // left over from when there were several map styles
 
 // Redraw tiles whenever the map's box changes size (e.g. when the panel beside it fills in).
@@ -700,7 +745,7 @@ function ensureFrame(i) {
 
 function showFrame(i) {
   ensureFrame(i);
-  frames.forEach((l, k) => l && l.setOpacity(k === i ? 0.7 : 0));
+  frames.forEach((l, k) => l && l.setOpacity(k === i ? 1 : 0));
   current = i;
   $('scrub').value = i;
   const latest = i === frames.length - 1;
@@ -728,14 +773,7 @@ $('scrub').oninput = e => { setPlaying(false); showFrame(+e.target.value); };
 const warnLayer = L.layerGroup().addTo(map), stormLayer = L.layerGroup().addTo(map);
 // Storm cones and slow-storm dots share a pane, so one slider fades them all together.
 map.createPane('trackPane'); map.getPane('trackPane').style.zIndex = 410;
-function setTrackFade(v) {
-  const pane = map.getPane('trackPane');
-  pane.style.opacity = v / 100;
-  pane.style.display = v > 0 ? '' : 'none';   // at zero, also stop invisible tracks from catching taps
-}
-try { const v = localStorage.getItem('trackFade'); if (v !== null) $('trackFade').value = v; } catch {}
-setTrackFade(+$('trackFade').value);
-$('trackFade').oninput = e => { setTrackFade(+e.target.value); try { localStorage.setItem('trackFade', e.target.value); } catch {} };
+layersCtl.addRow({ key: 'trackFade', name: 'Storms', pane: 'trackPane', start: 60 });
 function distKm(lat1, lon1, lat2, lon2) {
   const a = Math.sin((lat2 - lat1) * RAD / 2) ** 2 + Math.cos(lat1 * RAD) * Math.cos(lat2 * RAD) * Math.sin((lon2 - lon1) * RAD / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(a));
@@ -828,7 +866,7 @@ async function loadWarnings() {
 const LTG_WMS = 'https://nowcoast.noaa.gov/geoserver/observations/lightning_detection/ows';
 map.createPane('ltgPane'); map.getPane('ltgPane').style.zIndex = 340; map.getPane('ltgPane').style.pointerEvents = 'none';
 const ltgLayer = L.layerGroup();
-layersCtl.addOverlay(ltgLayer, 'Lightning');
+layersCtl.addRow({ key: 'ltgFade', name: 'Lightning', pane: 'ltgPane', start: 100, layer: ltgLayer });
 let ltgTime = null;
 function stampLightning() {
   if (ltgTime) $('ltgStamp').textContent = `as of ${fmtTime(ltgTime, { hour: 'numeric', minute: '2-digit' })} (${Math.max(0, Math.round((Date.now() - ltgTime) / 60000))} min ago), not live`;
@@ -866,7 +904,7 @@ const LIVE = { fadeMs: 10 * 60000, freshMs: 60000, backfillMs: 2 * 60000, pollMs
 map.createPane('livePane'); map.getPane('livePane').style.zIndex = 425; map.getPane('livePane').style.pointerEvents = 'none';
 const liveCanvas = L.DomUtil.create('canvas', '', map.getPane('livePane')), lctx = liveCanvas.getContext('2d');
 const liveToggle = L.layerGroup();
-layersCtl.addOverlay(liveToggle, 'Live flashes');
+layersCtl.addRow({ key: 'liveFade', name: 'Live flashes', pane: 'livePane', start: 100, layer: liveToggle });
 const BOLT = new Path2D('M1.5-7-4 1-.5 1-1.5 7 4-1.5.5-1.5Z');
 const live = { run: 0, sat: null, lastKey: '', flashes: [], newest: 0, failed: false, zooming: false, timer: 0, clock: 0, raf: 0, active: false, lib: null };
 
@@ -991,22 +1029,14 @@ $('radarFold').addEventListener('toggle', syncLive);
 document.addEventListener('visibilitychange', syncLive);
 try { if (localStorage.getItem('liveOn')) liveToggle.addTo(map); } catch {}
 
-// One slider fades both lightning layers; it only shows while at least one of them is on.
-const setLtgFade = v => ['ltgPane', 'livePane'].forEach(n => { map.getPane(n).style.opacity = v / 100; });
-const showLtgFade = () => { $('ltgFadeBox').hidden = !(map.hasLayer(ltgLayer) || map.hasLayer(liveToggle)); };
-try { const v = localStorage.getItem('ltgFade'); if (v !== null) $('ltgFade').value = v; } catch {}
-setLtgFade(+$('ltgFade').value); showLtgFade();
-$('ltgFade').oninput = e => { setLtgFade(+e.target.value); try { localStorage.setItem('ltgFade', e.target.value); } catch {} };
-map.on('overlayadd overlayremove', showLtgFade);
-
 // ---------- Wind map (animated particles; data from Open-Meteo, free, no key) ----------
 // A coarse grid of current 10 m winds is fetched for the visible area, turned into an on-screen flow field,
 // and a few thousand particles drift along it, leaving fading trails colored by speed.
 map.createPane('windPane'); map.getPane('windPane').style.zIndex = 350; map.getPane('windPane').style.pointerEvents = 'none';
 const windCanvas = L.DomUtil.create('canvas', '', map.getPane('windPane'));
 const wctx = windCanvas.getContext('2d');
-const windToggle = L.layerGroup();                    // stand-in layer so "Wind" shows as a checkbox in the map-style menu
-layersCtl.addOverlay(windToggle, 'Wind');
+const windToggle = L.layerGroup();                    // stand-in layer so "Wind" shows as a checkbox in the layers menu
+layersCtl.addRow({ key: 'windFade', name: 'Wind', pane: 'windPane', start: 100, layer: windToggle });
 const WIND_STEPS = [5, 10, 15, 20, 25, 30, 40];
 const WIND_COLORS = ['#3b82f6', '#06b6d4', '#10b981', '#84cc16', '#eab308', '#f97316', '#ef4444', '#c026d3'];
 const CELL = 8, SPEED_PX = 0.09, MAX_AGE = 90;        // flow-field cell size, px per frame per mph, particle lifetime
