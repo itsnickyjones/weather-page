@@ -194,7 +194,7 @@
     </summary>
     <div class="body">
     <div class="bar">
-      <label class="fade" title="How strongly the storm tracks show on the map">Tracks <input type="range" id="trackFade" min="0" max="100" step="5" value="60" aria-label="Storm track visibility"></label>
+      <label class="fade" title="How strongly storms show on the map">Storms <input type="range" id="trackFade" min="0" max="100" step="5" value="60" aria-label="Storm visibility"></label>
       <label class="fade" id="ltgFadeBox" title="How strongly lightning shows on the map" hidden>Lightning <input type="range" id="ltgFade" min="0" max="100" step="5" value="100" aria-label="Lightning visibility"></label>
       <span class="spacer"></span>
       <button id="play" class="icon-btn" title="Play the last 50 minutes"></button>
@@ -203,12 +203,11 @@
     </div>
     <div id="map"></div>
     <div class="legend">
-      <span><span class="dot" style="background:#2f6fd6"></span>Strong storm</span>
-      <span><span class="dot weak" style="background:#2f6fd6"></span>Weaker cell (tap for its path)</span>
-      <span><span class="dot" style="background:#ff8c1a"></span>Likely hail</span>
-      <span><span class="dot" style="background:#e0301e"></span>Rotation</span>
-      <span><span class="dot" style="background:#b03ad6"></span>Possible tornado</span>
-      <span><svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M1 6 18 1Q20 6 18 11Z" fill="#2f6fd6" fill-opacity=".45" stroke="#2f6fd6"/></svg>Likely path, next hour (lines every 15 min; estimate)</span>
+      <span><svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M1 6 18 1Q20 6 18 11Z" fill="#2f6fd6" fill-opacity=".55" stroke="#2f6fd6"/></svg>Strong storm</span>
+      <span><svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M1 6 18 1Q20 6 18 11Z" fill="#ff8c1a" fill-opacity=".55" stroke="#ff8c1a"/></svg>Likely hail</span>
+      <span><svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M1 6 18 1Q20 6 18 11Z" fill="#e0301e" fill-opacity=".55" stroke="#e0301e"/></svg>Rotation</span>
+      <span><svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M1 6 18 1Q20 6 18 11Z" fill="#b03ad6" fill-opacity=".55" stroke="#b03ad6"/></svg>Possible tornado</span>
+      <span>Cone = likely path, next hour (lines every 15 min; estimate). Tap for details. Dot = barely moving</span>
       <span><span class="box" style="border-color:#e0301e"></span>Warning area</span>
       <span id="ltgLegend" hidden>Lightning density <span class="wscale"><i style="background:#ffe800"></i><i style="background:#ff9a00"></i><i style="background:#d0021b"></i><i style="background:#b000b0"></i></span> low → high · <span id="ltgStamp">loading…</span></span>
       <span id="liveLegend" hidden><svg width="12" height="16" viewBox="-6 -8 12 16" aria-hidden="true" style="vertical-align:-3px;margin-right:4px"><path d="M1.5-7-4 1-.5 1-1.5 7 4-1.5.5-1.5Z" fill="#fff200" stroke="#eee" stroke-width=".8"/></svg>Flash in the last minute · <span class="dot weak" style="background:#ffd800"></span>older, fading over 10 min · seen from space, so spots are approximate · <span id="liveStamp">loading…</span></span>
@@ -245,8 +244,9 @@ const CONFIG = {
   homeMiles: 25,                     // within this far of home, you show on the map as a house; farther away, a person
   nearbyMiles: 20,                   // "nearby" in the storm count under the map
   stormRangeKm: 5000,                // show storm tracks this far from home
-  strongDbz: 50,                     // cells at least this intense (or with hail/rotation) get a track; weaker ones are small dots
+  strongDbz: 50,                     // cells at least this intense (or with hail/rotation) are drawn; weaker ones are left off
   coneDegrees: 15,                   // how far a storm's path cone spreads to each side
+  slowMph: 10,                       // slower than this, the cone is too tiny to see, so the storm is a dot instead
   mergeKm: 15,                       // cells this close from different radars count as the same storm
   warningStates: 'MO,KS',            // draw warning outlines for these states
   smoothRadar: true,                 // soften the blocky radar pixels
@@ -735,9 +735,8 @@ $('scrub').oninput = e => { setPlaying(false); showFrame(+e.target.value); };
 
 // ---------- Storm tracks + warning outlines ----------
 const warnLayer = L.layerGroup().addTo(map), stormLayer = L.layerGroup().addTo(map);
-// Tracks and cell dots get their own panes, so the slider can fade every track at once and leave the dots alone.
+// Storm cones and slow-storm dots share a pane, so one slider fades them all together.
 map.createPane('trackPane'); map.getPane('trackPane').style.zIndex = 410;
-map.createPane('cellPane');  map.getPane('cellPane').style.zIndex = 420;
 function setTrackFade(v) {
   const pane = map.getPane('trackPane');
   pane.style.opacity = v / 100;
@@ -781,18 +780,17 @@ function mergeCells(cells) {
 }
 // Cone of where the storm could be over the next hour if it keeps moving the way it is now. The spread is a fixed
 // rule of thumb (CONFIG.coneDegrees either side), not an official forecast. Lines cross it every 15 minutes.
-function trackFor({ lat, lon, p, color, mph, heading }) {
+function trackFor({ lat, lon, p, color, mph, heading }, info) {
   const track = L.layerGroup(), pane = 'trackPane', spread = CONFIG.coneDegrees;
-  if (!(p.sknt > 0)) return track;
   const arc = min => Array.from({ length: 13 }, (_, i) =>
     destination(lat, lon, heading - spread + i * spread / 6, mph * 1.609344 * min / 60));
-  L.polygon([[lat, lon], ...arc(60)], { pane, interactive: false, color, weight: 1.5, fillColor: color, fillOpacity: 0.35 }).addTo(track);
+  L.polygon([[lat, lon], ...arc(60)], { pane, color, weight: 1.5, fillColor: color, fillOpacity: 0.35 }).bindPopup(info).addTo(track);
   [15, 30, 45, 60].forEach(min => {
     const pts = arc(min);
     if (min < 60) L.polyline(pts, { pane, interactive: false, color, weight: 1.5 }).addTo(track);
     L.polyline(pts, { pane, color, weight: 12, opacity: 0 })     // invisible, wider line that's easy to hover or tap
       .bindTooltip(`+${min} min · ${fmtTime(new Date(p.valid).getTime() + min * 60000, { hour: 'numeric', minute: '2-digit' })}`, { sticky: true })
-      .addTo(track);
+      .bindPopup(info).addTo(track);
   });
   return track;
 }
@@ -801,26 +799,24 @@ async function loadStorms() {
   stormLayer.clearLayers();
   const cells = mergeCells(data.features.map(describeCell).filter(c =>
     Date.now() - new Date(c.p.valid) < 20 * 60000 && distKm(CONFIG.lat, CONFIG.lon, c.lat, c.lon) <= CONFIG.stormRangeKm));
-  for (const c of [...cells].reverse()) {              // weakest first, so the worst storms are drawn on top
-    const { lat, lon, p, tvs, mesoRank, rotation, hail, strong, color, mph, heading } = c;
+  const strong = cells.filter(c => c.strong);
+  for (const c of [...strong].reverse()) {             // weakest first, so the worst storms are drawn on top
+    const { lat, lon, p, tvs, mesoRank, rotation, hail, color, mph, heading } = c;
     const flags = [tvs && '⚠️ Possible tornado signature', rotation && `🌀 Rotation (strength rank ${mesoRank})`,
                    hail && `🧊 Hail ${p.poh}% likely${p.max_size ? `, up to ${p.max_size}"` : ''}`].filter(Boolean);
-    const dot = L.circleMarker([lat, lon], { pane: 'cellPane', radius: strong ? 7 : 3.5, color: '#fff', weight: strong ? 2 : 1, fillColor: color, fillOpacity: strong ? 1 : 0.7 })
-      .bindPopup(`<b>Storm ${esc(p.storm_id)}</b> <span style="color:#777">(${esc(p.nexrad)} radar)</span><br>
+    const info = `<b>Storm ${esc(p.storm_id)}</b> <span style="color:#777">(${esc(p.nexrad)} radar)</span><br>
         ${flags.length ? flags.join('<br>') + '<br>' : ''}
         ${mph > 0 ? `Moving ${compass(heading)} at ${Math.round(mph)} mph` : 'No movement reported yet'}<br>
         Strongest return: ${p.max_dbz} dBZ · Top: ${p.top != null ? Math.round(p.top * 1000).toLocaleString() + ' ft' : '—'}<br>
-        <span style="color:#777">As of ${fmtTime(p.valid, { hour: 'numeric', minute: '2-digit' })}</span>`)
-      .addTo(stormLayer);
-    const track = trackFor(c);
-    if (strong) track.addTo(stormLayer);
-    else dot.on('popupopen', () => track.addTo(stormLayer)).on('popupclose', () => stormLayer.removeLayer(track));
+        <span style="color:#777">As of ${fmtTime(p.valid, { hour: 'numeric', minute: '2-digit' })}</span>`;
+    if (mph >= CONFIG.slowMph) trackFor(c, info).addTo(stormLayer);
+    else L.circleMarker([lat, lon], { pane: 'trackPane', radius: 6, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 }).bindPopup(info).addTo(stormLayer);
   }
   // Count only storms close to you (last 📍 spot, else home); the map still draws everything in range.
   const ref = savedLocation() || CONFIG, R = CONFIG.nearbyMiles;
-  const near = cells.filter(f => distKm(ref.lat, ref.lon, f.lat, f.lon) <= R * 1.609344).length;
-  $('stormCount').textContent = (near ? `${near} storm${near > 1 ? 's' : ''} within ${R} mi` : `No storms within ${R} mi`) +
-    (cells.length ? ` · ${cells.length} on the map` : '');
+  const near = strong.filter(f => distKm(ref.lat, ref.lon, f.lat, f.lon) <= R * 1.609344).length;
+  $('stormCount').textContent = (near ? `${near} strong storm${near > 1 ? 's' : ''} within ${R} mi` : `No strong storms within ${R} mi`) +
+    (strong.length ? ` · ${strong.length} on the map` : '');
 }
 
 const warnColor = ev => /tornado/i.test(ev) ? '#e0301e' : /severe thunderstorm/i.test(ev) ? '#ff8c1a'
