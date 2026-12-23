@@ -85,11 +85,14 @@
   .radar > details[open] > summary { border-bottom: 1px solid var(--line); }
   .radar .body { display: flex; flex-direction: column; }
   .radar .bar input[type=range] { flex: 1 1 90px; max-width: 160px; min-width: 70px; accent-color: var(--accent); }
+  .radar .fade { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+  .radar .bar .fade input[type=range] { flex: 0 1 90px; width: 90px; }
   .radar .stamp { font-variant-numeric: tabular-nums; color: var(--text); font-size: 13px; text-align: right; white-space: nowrap; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 14px; border-top: 1px solid var(--line);
     color: var(--muted); font-size: 12px; }
   .legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #fff;
     vertical-align: -1px; margin-right: 4px; }
+  .legend .dot.weak { width: 7px; height: 7px; border-width: 1px; vertical-align: 0; }
   .legend .box { display: inline-block; width: 12px; height: 9px; border: 2px solid; margin-right: 4px; vertical-align: -1px; }
   /* Google Maps-style "my location" button + blue dot */
   .locate-ctl { margin: 0 12px 14px 0 !important; }
@@ -195,6 +198,7 @@
     </summary>
     <div class="body">
     <div class="bar">
+      <label class="fade" title="How strongly the storm tracks show on the map">Tracks <input type="range" id="trackFade" min="0" max="100" step="5" value="60" aria-label="Storm track visibility"></label>
       <span class="spacer"></span>
       <button id="play" class="icon-btn" title="Play the last 50 minutes"></button>
       <input type="range" id="scrub" min="0" max="10" value="10">
@@ -202,12 +206,14 @@
     </div>
     <div id="map"></div>
     <div class="legend">
-      <span><span class="dot" style="background:#2f6fd6"></span>Storm cell</span>
+      <span><span class="dot" style="background:#2f6fd6"></span>Strong storm</span>
+      <span><span class="dot weak" style="background:#2f6fd6"></span>Weaker cell (tap for its path)</span>
       <span><span class="dot" style="background:#ff8c1a"></span>Likely hail</span>
       <span><span class="dot" style="background:#e0301e"></span>Rotation</span>
       <span><span class="dot" style="background:#b03ad6"></span>Possible tornado</span>
-      <span>- - ▶ path (arrow = where it's headed), ticks every 15 min</span>
+      <span><svg width="20" height="12" viewBox="0 0 20 12" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"><path d="M1 6 18 1Q20 6 18 11Z" fill="#2f6fd6" fill-opacity=".45" stroke="#2f6fd6"/></svg>Likely path, next hour (lines every 15 min; estimate)</span>
       <span><span class="box" style="border-color:#e0301e"></span>Warning area</span>
+      <span id="ltgLegend" hidden>Lightning density <span class="wscale"><i style="background:#ffe800"></i><i style="background:#ff9a00"></i><i style="background:#d0021b"></i><i style="background:#b000b0"></i></span> low → high · <span id="ltgStamp">loading…</span></span>
       <span id="windLegend" hidden>Wind mph <span class="wscale"><i style="background:#3b82f6"></i><i style="background:#06b6d4"></i><i style="background:#10b981"></i><i style="background:#84cc16"></i><i style="background:#eab308"></i><i style="background:#f97316"></i><i style="background:#ef4444"></i><i style="background:#c026d3"></i></span> 0 → 40+</span>
     </div>
     </div>
@@ -225,6 +231,7 @@
   <footer>
     Forecasts, observations and alerts: <a href="https://www.weather.gov/" target="_blank">National Weather Service</a> ·
     Radar: <a id="radarSrc" href="https://mesonet.agron.iastate.edu/" target="_blank">Iowa Environmental Mesonet</a> (NEXRAD composite) ·
+    Lightning: <a href="https://nowcoast.noaa.gov/" target="_blank">NOAA nowCOAST</a> ·
     Map: Esri, HERE, Garmin, USGS, © OpenStreetMap contributors
   </footer>
 </div>
@@ -239,6 +246,9 @@ const CONFIG = {
   refreshMinutes: 10,                // re-pull forecast + radar this often
   nearbyMiles: 20,                   // "nearby" in the storm count under the map
   stormRangeKm: 5000,                // show storm tracks this far from home
+  strongDbz: 50,                     // cells at least this intense (or with hail/rotation) get a track; weaker ones are small dots
+  coneDegrees: 15,                   // how far a storm's path cone spreads to each side
+  mergeKm: 15,                       // cells this close from different radars count as the same storm
   warningStates: 'MO,KS',            // draw warning outlines for these states
   smoothRadar: true,                 // soften the blocky radar pixels
 };
@@ -710,6 +720,17 @@ $('scrub').oninput = e => { setPlaying(false); showFrame(+e.target.value); };
 
 // ---------- Storm tracks + warning outlines ----------
 const warnLayer = L.layerGroup().addTo(map), stormLayer = L.layerGroup().addTo(map);
+// Tracks and cell dots get their own panes, so the slider can fade every track at once and leave the dots alone.
+map.createPane('trackPane'); map.getPane('trackPane').style.zIndex = 410;
+map.createPane('cellPane');  map.getPane('cellPane').style.zIndex = 420;
+function setTrackFade(v) {
+  const pane = map.getPane('trackPane');
+  pane.style.opacity = v / 100;
+  pane.style.display = v > 0 ? '' : 'none';   // at zero, also stop invisible tracks from catching taps
+}
+try { const v = localStorage.getItem('trackFade'); if (v !== null) $('trackFade').value = v; } catch {}
+setTrackFade(+$('trackFade').value);
+$('trackFade').oninput = e => { setTrackFade(+e.target.value); try { localStorage.setItem('trackFade', e.target.value); } catch {} };
 const RAD = Math.PI / 180;
 function distKm(lat1, lon1, lat2, lon2) {
   const a = Math.sin((lat2 - lat1) * RAD / 2) ** 2 + Math.cos(lat1 * RAD) * Math.cos(lat2 * RAD) * Math.sin((lon2 - lon1) * RAD / 2) ** 2;
@@ -723,47 +744,67 @@ function destination(lat, lon, bearing, km) {
 }
 
 // Storm cells tracked by NWS radars (NEXRAD storm tracking), republished by the Iowa Environmental Mesonet.
+function describeCell(f) {
+  const [lon, lat] = f.geometry.coordinates, p = f.properties;
+  const tvs = p.tvs && p.tvs !== 'NONE';
+  const mesoRank = parseInt(p.meso, 10) || 0;            // circulation strength rank; 5+ counts as a mesocyclone
+  const rotation = mesoRank >= 5;
+  const hail = (p.poh || 0) >= 50 || (p.max_size || 0) >= 1;
+  const severity = tvs ? 3 : rotation ? 2 : hail ? 1 : 0;
+  return { lat, lon, p, tvs, mesoRank, rotation, hail, severity,
+           strong: severity > 0 || (p.max_dbz || 0) >= CONFIG.strongDbz,
+           color: ['#2f6fd6', '#ff8c1a', '#e0301e', '#b03ad6'][severity],
+           mph: (p.sknt || 0) * 1.15078, heading: ((p.drct || 0) + 180) % 360 };  // drct = direction it's moving FROM
+}
+// Neighboring radars each report the same storm. Keep the most severe (then most intense) report and drop
+// other radars' reports close to it. Two cells from the SAME radar are different storms, so both stay.
+function mergeCells(cells) {
+  const kept = [];
+  cells.sort((a, b) => b.severity - a.severity || (b.p.max_dbz || 0) - (a.p.max_dbz || 0));
+  for (const c of cells)
+    if (!kept.some(k => k.p.nexrad !== c.p.nexrad && distKm(k.lat, k.lon, c.lat, c.lon) < CONFIG.mergeKm)) kept.push(c);
+  return kept;
+}
+// Cone of where the storm could be over the next hour if it keeps moving the way it is now. The spread is a fixed
+// rule of thumb (CONFIG.coneDegrees either side), not an official forecast. Lines cross it every 15 minutes.
+function trackFor({ lat, lon, p, color, mph, heading }) {
+  const track = L.layerGroup(), pane = 'trackPane', spread = CONFIG.coneDegrees;
+  if (!(p.sknt > 0)) return track;
+  const arc = min => Array.from({ length: 13 }, (_, i) =>
+    destination(lat, lon, heading - spread + i * spread / 6, mph * 1.609344 * min / 60));
+  L.polygon([[lat, lon], ...arc(60)], { pane, interactive: false, color, weight: 1.5, fillColor: color, fillOpacity: 0.35 }).addTo(track);
+  [15, 30, 45, 60].forEach(min => {
+    const pts = arc(min);
+    if (min < 60) L.polyline(pts, { pane, interactive: false, color, weight: 1.5 }).addTo(track);
+    L.polyline(pts, { pane, color, weight: 12, opacity: 0 })     // invisible, wider line that's easy to hover or tap
+      .bindTooltip(`+${min} min · ${fmtTime(new Date(p.valid).getTime() + min * 60000, { hour: 'numeric', minute: '2-digit' })}`, { sticky: true })
+      .addTo(track);
+  });
+  return track;
+}
 async function loadStorms() {
   const data = await (await fetch('https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson?_=' + Date.now())).json();
   stormLayer.clearLayers();
-  const cells = data.features.filter(f => {
-    const [lon, lat] = f.geometry.coordinates, p = f.properties;
-    return Date.now() - new Date(p.valid) < 20 * 60000 && distKm(CONFIG.lat, CONFIG.lon, lat, lon) <= CONFIG.stormRangeKm;
-  });
-  for (const f of cells) {
-    const [lon, lat] = f.geometry.coordinates, p = f.properties;
-    const tvs = p.tvs && p.tvs !== 'NONE';
-    const mesoRank = parseInt(p.meso, 10) || 0;          // circulation strength rank; 5+ counts as a mesocyclone
-    const rotation = mesoRank >= 5;
-    const hail = (p.poh || 0) >= 50 || (p.max_size || 0) >= 1;
-    const color = tvs ? '#b03ad6' : rotation ? '#e0301e' : hail ? '#ff8c1a' : '#2f6fd6';
-    const mph = (p.sknt || 0) * 1.15078, heading = ((p.drct || 0) + 180) % 360;  // drct = direction it's moving FROM
-
-    if (p.sknt > 0) {
-      const ticks = [15, 30, 45, 60].map(m => destination(lat, lon, heading, mph * 1.609344 * m / 60));
-      L.polyline([[lat, lon], ...ticks], { color, weight: 2.5, dashArray: '6 5', opacity: 0.9 }).addTo(stormLayer);
-      // Arrowhead at the 60-minute end, rotated to the direction of travel (Web Mercator keeps compass angles true on screen).
-      L.marker(ticks[3], { interactive: false, icon: L.divIcon({ className: '', iconSize: [18, 18], iconAnchor: [9, 9],
-        html: `<svg width="18" height="18" viewBox="0 0 18 18" style="transform: rotate(${heading}deg); overflow: visible">` +
-              `<path d="M9 1 L16 16 L9 12 L2 16 Z" fill="${color}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>` }) })
-        .addTo(stormLayer);
-      ticks.forEach((pt, i) => L.circleMarker(pt, { radius: i === 3 ? 9 : 3, opacity: i === 3 ? 0 : 1, fillOpacity: i === 3 ? 0 : 1, color, weight: 1, fillColor: '#fff' })
-        .bindTooltip(`+${(i + 1) * 15} min · ${fmtTime(new Date(p.valid).getTime() + (i + 1) * 15 * 60000, { hour: 'numeric', minute: '2-digit' })}`)
-        .addTo(stormLayer));
-    }
+  const cells = mergeCells(data.features.map(describeCell).filter(c =>
+    Date.now() - new Date(c.p.valid) < 20 * 60000 && distKm(CONFIG.lat, CONFIG.lon, c.lat, c.lon) <= CONFIG.stormRangeKm));
+  for (const c of [...cells].reverse()) {              // weakest first, so the worst storms are drawn on top
+    const { lat, lon, p, tvs, mesoRank, rotation, hail, strong, color, mph, heading } = c;
     const flags = [tvs && '⚠️ Possible tornado signature', rotation && `🌀 Rotation (strength rank ${mesoRank})`,
                    hail && `🧊 Hail ${p.poh}% likely${p.max_size ? `, up to ${p.max_size}"` : ''}`].filter(Boolean);
-    L.circleMarker([lat, lon], { radius: 7, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 })
+    const dot = L.circleMarker([lat, lon], { pane: 'cellPane', radius: strong ? 7 : 3.5, color: '#fff', weight: strong ? 2 : 1, fillColor: color, fillOpacity: strong ? 1 : 0.7 })
       .bindPopup(`<b>Storm ${esc(p.storm_id)}</b> <span style="color:#777">(${esc(p.nexrad)} radar)</span><br>
         ${flags.length ? flags.join('<br>') + '<br>' : ''}
-        Moving ${compass(heading)} at ${Math.round(mph)} mph<br>
+        ${mph > 0 ? `Moving ${compass(heading)} at ${Math.round(mph)} mph` : 'No movement reported yet'}<br>
         Strongest return: ${p.max_dbz} dBZ · Top: ${p.top != null ? Math.round(p.top * 1000).toLocaleString() + ' ft' : '—'}<br>
         <span style="color:#777">As of ${fmtTime(p.valid, { hour: 'numeric', minute: '2-digit' })}</span>`)
       .addTo(stormLayer);
+    const track = trackFor(c);
+    if (strong) track.addTo(stormLayer);
+    else dot.on('popupopen', () => track.addTo(stormLayer)).on('popupclose', () => stormLayer.removeLayer(track));
   }
   // Count only storms close to you (last 📍 spot, else home); the map still draws everything in range.
   const ref = savedLocation() || CONFIG, R = CONFIG.nearbyMiles;
-  const near = cells.filter(f => distKm(ref.lat, ref.lon, f.geometry.coordinates[1], f.geometry.coordinates[0]) <= R * 1.609344).length;
+  const near = cells.filter(f => distKm(ref.lat, ref.lon, f.lat, f.lon) <= R * 1.609344).length;
   $('stormCount').textContent = (near ? `${near} storm${near > 1 ? 's' : ''} within ${R} mi` : `No storms within ${R} mi`) +
     (cells.length ? ` · ${cells.length} on the map` : '');
 }
@@ -781,6 +822,42 @@ async function loadWarnings() {
       .addTo(warnLayer);
   });
 }
+
+// ---------- Lightning (NOAA nowCOAST strike density: 15-minute blocks, updated well after the fact, so always show its age) ----------
+const LTG_WMS = 'https://nowcoast.noaa.gov/geoserver/observations/lightning_detection/ows';
+map.createPane('ltgPane'); map.getPane('ltgPane').style.zIndex = 340; map.getPane('ltgPane').style.pointerEvents = 'none';
+const ltgLayer = L.layerGroup();
+layersCtl.addOverlay(ltgLayer, 'Lightning');
+let ltgTime = null;
+function stampLightning() {
+  if (ltgTime) $('ltgStamp').textContent = `as of ${fmtTime(ltgTime, { hour: 'numeric', minute: '2-digit' })} (${Math.max(0, Math.round((Date.now() - ltgTime) / 60000))} min ago), not live`;
+}
+async function loadLightning() {
+  try {
+    const res = await fetch(`${LTG_WMS}?service=WMS&version=1.3.0&request=GetCapabilities&_=${Date.now()}`, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/xml');
+    const times = doc.querySelector('Dimension[name="time"]').textContent.split(',').map(t => new Date(t.trim())).filter(t => !isNaN(t));
+    if (!times.length) throw new Error('no times listed');
+    ltgTime = times[times.length - 1];
+    ltgLayer.clearLayers();
+    L.tileLayer.wms(LTG_WMS, { pane: 'ltgPane', layers: 'ldn_lightning_strike_density', format: 'image/png', transparent: true,
+      time: ltgTime.toISOString(), opacity: 0.8, maxZoom: 16 }).addTo(ltgLayer);
+    stampLightning();
+  } catch (e) {
+    console.warn('Lightning unavailable', e);
+    ltgLayer.clearLayers(); ltgTime = null; $('ltgStamp').textContent = 'unavailable right now';   // never leave old strikes up unlabeled
+  }
+}
+map.on('overlayadd overlayremove', e => {
+  if (e.layer !== ltgLayer) return;
+  const on = e.type === 'overlayadd';
+  $('ltgLegend').hidden = !on;
+  try { on ? localStorage.setItem('ltgOn', '1') : localStorage.removeItem('ltgOn'); } catch {}
+  if (on) loadLightning();
+});
+setInterval(stampLightning, 60000);
+try { if (localStorage.getItem('ltgOn')) ltgLayer.addTo(map); } catch {}   // adding it fires overlayadd, which loads the data
 
 // ---------- Wind map (animated particles; data from Open-Meteo, free, no key) ----------
 // A coarse grid of current 10 m winds is fetched for the visible area, turned into an on-screen flow field,
@@ -932,6 +1009,7 @@ async function refreshAll() {
     loadAlerts().catch(e => console.warn('Alerts unavailable', e)),
     loadStorms().catch(e => { console.warn('Storm tracks unavailable', e); $('stormCount').textContent = 'Storm tracks unavailable'; }),
     loadWarnings().catch(e => console.warn('Warning outlines unavailable', e)),
+    map.hasLayer(ltgLayer) ? loadLightning() : null,
     wind.on ? fetchWind().catch(e => console.warn('Wind unavailable', e)) : null]);
 }
 $('refresh').onclick = () => { lastRefresh = Date.now(); refreshAll(); };
