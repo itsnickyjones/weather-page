@@ -43,8 +43,7 @@
   .alert .sub { color: var(--muted); font-size: 13px; font-weight: 400; margin-left: 6px; }
   .alert pre { white-space: pre-wrap; font: 13px/1.45 inherit; color: var(--text); margin: 10px 0 0; }
 
-  .grid { display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
-  @media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .grid > *, .row2 > *, .panel { min-width: 0; }   /* let panels shrink to the screen instead of pushing it wider */
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
   .panel h2 { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--muted);
@@ -56,15 +55,37 @@
   .now .desc { font-size: 18px; margin: 8px 0 2px; }
   .now .actual { color: var(--muted); font-size: 13px; line-height: 1.2; align-self: flex-end; padding-bottom: 6px; }
   .now .actual b { color: var(--text); font-size: 18px; font-weight: 500; }
-  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; margin-top: 16px; }
   .stat .k { color: var(--muted); font-size: 12px; }
   .stat .v { font-size: 16px; }
+  .stat.wind { display: flex; align-items: center; gap: 10px; }
+  .stat.wind svg { flex: none; margin-top: -6px; }
   .trend { font-size: 13px; color: var(--muted); white-space: nowrap; cursor: help; }
   .trend.down { color: var(--warm); } .trend.up { color: var(--cold); }
   .sun { margin-top: 14px; color: var(--muted); font-size: 13px; }
-  .sunarc { width: 100%; height: auto; margin-top: 16px; display: block; }
+  .sunarc { width: 100%; max-width: 440px; height: auto; margin: 16px auto 0; display: block; }
   .sunarc .sa-t { fill: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
   .sunarc .sa-k { fill: var(--muted); font-size: 11px; }
+
+  /* Top card. Narrow: temperature beside wind, then two rows of details, then the sun arc. */
+  .now { display: grid; grid-template-columns: repeat(60, minmax(0, 1fr)); }
+  .now > * { grid-column: 1 / -1; }
+  .now > .big { grid-area: 2 / 1 / 3 / 33; align-self: end; } .now > .desc { grid-area: 3 / 1 / 4 / 33; }
+  .now > .stats { display: contents; }
+  .now .stat { grid-column: span 20; margin-top: 12px; }
+  .now .stat:nth-child(2) { grid-column: 1 / 21; } .now .stat:last-child { grid-column: 21 / -1; }
+  .now .stat.wind { grid-area: 2 / 33 / 4 / 61; justify-self: center; margin: 0; }
+  @media (max-width: 499px) {     /* phones: wind's words go under the compass */
+    .now > .big { grid-column-end: 42; gap: 10px; } .now > .desc { grid-column-end: 42; }
+    .now .temp { font-size: 58px; } .now .icon { font-size: 48px; }
+    .now .stat.wind { grid-column: 42 / 61; flex-direction: column; gap: 0; text-align: center; justify-self: end; }
+    .stat.wind .k:first-child { display: none; } .stat.wind .v { font-size: 14px; }
+  }
+  @media (min-width: 720px) {     /* wide: temperature, wind and sun arc on top; details in one row beneath */
+    .now > .big { grid-area: 2 / 1 / 3 / 22; } .now > .desc { grid-area: 3 / 1 / 4 / 22; }
+    .now .stat, .now .stat:nth-child(2), .now .stat:last-child { grid-column: span 12; grid-row: 4; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+    .now .stat.wind { grid-area: 2 / 22 / 4 / 40; margin: 0; padding: 0; border: 0; }
+    .now > .sunarc { grid-area: 2 / 40 / 4 / 61; margin: 0; max-width: 320px; align-self: center; justify-self: end; }
+  }
 
   .radar { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
   .radar .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
@@ -122,10 +143,18 @@
   #map { min-height: 430px; flex: 1 1 auto; background: #e8e4dc; }
   .leaflet-container { font: inherit; }
 
-  .hourly { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; margin-top: 12px; }
-  @media (max-width: 600px) {   /* phones: one swipeable row instead of a tall stack */
-    .hourly { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
-    .hourly .hr { flex: 0 0 62px; scroll-snap-align: start; }
+  /* Next 24 hours: one sideways-scrolling row. Swipe on touch screens; arrows for a mouse. */
+  .hourly { display: flex; gap: 6px; margin-top: 12px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
+  .hourly .hr { flex: 0 0 72px; scroll-snap-align: start; }
+  @media (max-width: 600px) { .hourly .hr { flex-basis: 62px; } }
+  .carousel { position: relative; }
+  .carousel .nav { display: none; }
+  @media (hover: hover) and (pointer: fine) {
+    .hourly { scrollbar-width: none; padding-bottom: 0; } .hourly::-webkit-scrollbar { display: none; }
+    .carousel .nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 1; width: 36px; height: 36px; padding: 0; border-radius: 50%;
+      display: grid; place-items: center; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
+    .carousel .nav[hidden] { display: none; }
+    .carousel .prev { left: -8px; } .carousel .next { right: -8px; }
   }
   .hr { background: var(--panel2); border-radius: 10px; padding: 8px 4px; text-align: center; }
   .hr.night { background: #141b23; }
@@ -191,7 +220,11 @@
 
     <section class="panel"><details class="fold" id="hourlyFold" open>
       <summary><h2>Next 24 hours</h2><span class="glance" id="hourlyGlance">Loading…</span><span class="chev">▸</span></summary>
-      <div class="hourly" id="hourly"></div>
+      <div class="carousel">
+        <button class="nav prev" id="hrPrev" type="button" aria-label="Earlier hours" hidden><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg></button>
+        <div class="hourly" id="hourly" tabindex="0" role="group" aria-label="Hourly forecast"></div>
+        <button class="nav next" id="hrNext" type="button" aria-label="Later hours" hidden><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg></button>
+      </div>
     </details></section>
   </div>
 
@@ -274,6 +307,23 @@ const round = n => n == null ? '—' : Math.round(n);
 const fmtTime = (d, opts) => new Date(d).toLocaleString('en-US', { timeZone: tz, ...opts });
 const compass = deg => deg == null ? '' :
   ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(deg / 22.5) % 16];
+// Wind as a compass: north is up, the arrow points the way the air is moving (a north wind blows south), and the
+// speed sits inside the arrow, always upright. No arrowhead when it's calm or the direction is all over the place.
+const COMPASS_PTS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+function windStat(mph, gust, deg, hour) {
+  const calm = mph != null && Math.round(mph) === 0;
+  if (deg == null && mph == null) { const i = COMPASS_PTS.indexOf(hour.windDirection); deg = i < 0 ? null : i * 22.5; }   // no reading: use the forecast for both
+  const speed = calm ? '0' : mph != null ? String(Math.round(mph)) : (hour.windSpeed || '—').replace(/ mph$/, '').replace(' to ', '–');
+  const from = calm ? 'Calm' : deg == null ? 'Direction varies' : 'From ' + compass(deg), gusts = gust ? `Gusts ${Math.round(gust)} mph` : '';
+  const ticks = [0, 45, 90, 135, 180, 225, 270, 315].map(a => `<path d="M0-37V${a % 90 ? -34.5 : -32}" transform="rotate(${a})"/>`).join('');
+  const arrow = calm || deg == null ? '<circle r="17" fill="var(--accent)"/>'
+    : `<path d="M0 33 14.5 9A17 17 0 0 0 5-16.2V-28L0-24-5-28V-16.2A17 17 0 0 0-14.5 9Z" transform="rotate(${deg})" fill="var(--accent)" stroke="var(--accent)" stroke-width="1.5" stroke-linejoin="round"/>`;
+  return `<div class="stat wind"><svg viewBox="-39 -50 78 89" width="92" height="105" role="img" aria-label="${esc(`Wind ${speed} mph. ${from}.${gusts ? ' ' + gusts + '.' : ''}`)}">
+      <circle r="37" fill="var(--panel2)" stroke="var(--line)" stroke-width="1.5"/><g stroke="var(--muted)" stroke-width="1.3">${ticks}</g>
+      <text y="-41" text-anchor="middle" font-size="9" font-weight="600" fill="var(--muted)">N</text>${arrow}
+      <g text-anchor="middle" fill="#0b1a2a"><text y="4" font-size="${speed.length > 3 ? 10.5 : speed.length > 2 ? 14 : 17}" font-weight="700">${esc(speed)}</text><text y="11.5" font-size="7" font-weight="600">mph</text></g></svg>
+    <div><div class="k">Wind</div><div class="v">${from}</div>${gusts ? `<div class="k">${gusts}</div>` : ''}</div></div>`;
+}
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 
 function icon(text, isDay = true) {
@@ -318,21 +368,16 @@ function sunArc() {
   const now = Date.now(), t = { hour: 'numeric', minute: '2-digit' };
   const today = sunTimes(localYMD(now), CONFIG.lat, CONFIG.lon);
   const yest = sunTimes(localYMD(now - 864e5), CONFIG.lat, CONFIG.lon);
-  const tomorrow = sunTimes(localYMD(now + 864e5), CONFIG.lat, CONFIG.lon);
   const { rise, set } = today, len = set - rise, delta = Math.round((len - (yest.set - yest.rise)) / 1000);
   const dur = ms => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}h ${m % 60}m`; };
   const day = now >= rise && now <= set, f = Math.min(1, Math.max(0, (now - rise) / len));
-  const W = 300, cx = 150, rx = 120, ry = 66, base = 84, x0 = cx - rx, x1 = cx + rx;
+  const W = 300, cx = 150, rx = 120, ry = 52, base = 68, x0 = cx - rx, x1 = cx + rx;
   const th = Math.PI * (1 - f), sx = cx + rx * Math.cos(th), sy = base - ry * Math.sin(th);
 
-  let status;
-  if (day) status = `Sunset in ${dur(set - now)}`;
-  else if (now < rise) status = `Sunrise in ${dur(rise - now)}`;
-  else status = `Sunrise in ${dur(tomorrow.rise - now)}, at ${fmtTime(tomorrow.rise, t)}`;
-  const change = delta === 0 ? 'same as yesterday' :
-    `${delta > 0 ? '+' : '−'}${Math.floor(Math.abs(delta) / 60) ? Math.floor(Math.abs(delta) / 60) + 'm ' : ''}${Math.abs(delta) % 60}s vs. yest.`;
+  const abs = Math.abs(delta), diff = [Math.floor(abs / 60) && Math.floor(abs / 60) + 'm', abs % 60 && abs % 60 + 's'].filter(Boolean).join(' ');
+  const change = delta === 0 ? 'same as yesterday' : `${diff} ${delta > 0 ? 'more' : 'less'} than yesterday`;
 
-  return `<svg class="sunarc" viewBox="0 0 ${W} 118" role="img" aria-label="Sunrise ${fmtTime(rise, t)}, sunset ${fmtTime(set, t)}">
+  return `<svg class="sunarc" viewBox="0 0 ${W} 102" role="img" aria-label="Sunrise ${fmtTime(rise, t)}, sunset ${fmtTime(set, t)}, ${dur(len)} of daylight, ${change}">
     <defs><linearGradient id="sunfill" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffb070" stop-opacity=".45"/><stop offset="1" stop-color="#ffb070" stop-opacity="0"/></linearGradient></defs>
     <path d="M${x0} ${base} A${rx} ${ry} 0 0 1 ${x1} ${base}" fill="none" stroke="#3a4a5a" stroke-width="2" stroke-dasharray="3 5"/>
@@ -346,8 +391,8 @@ function sunArc() {
     <text x="${x0}" y="${base + 33}" text-anchor="middle" class="sa-k">Sunrise</text>
     <text x="${x1}" y="${base + 20}" text-anchor="middle" class="sa-t">${fmtTime(set, t)}</text>
     <text x="${x1}" y="${base + 33}" text-anchor="middle" class="sa-k">Sunset</text>
-    <text x="${cx}" y="${base - 30}" text-anchor="middle" class="sa-t">${status}</text>
-    <text x="${cx}" y="${base - 14}" text-anchor="middle" class="sa-k">${dur(len)} daylight · ${change}</text>
+    <text x="${cx}" y="${base - 24}" text-anchor="middle" class="sa-t">${dur(len)} of daylight</text>
+    <text x="${cx}" y="${base - 9}" text-anchor="middle" class="sa-k">${change}</text>
   </svg>`;
 }
 
@@ -425,10 +470,10 @@ function renderNow(o, firstHour, stationName, note) {
     <div class="big"><div class="icon">${icon(desc, isDay)}</div><div class="temp" title="Feels like">${round(feels)}°</div><div class="actual">actual<br><b>${round(temp)}°</b></div></div>
     <div class="desc">${esc(desc)}</div>
     <div class="stats">
-      <div class="stat"><div class="k">Wind</div><div class="v">${wind == null ? firstHour.windSpeed : round(wind) + ' mph'} ${compass(o.windDirection?.value) || firstHour.windDirection || ''}${gust ? `, gusts ${round(gust)}` : ''}</div></div>
+      ${windStat(wind, gust, o.windDirection?.value, firstHour)}
       <div class="stat"><div class="k">Humidity</div><div class="v">${round(o.relativeHumidity?.value)}%</div></div>
       <div class="stat"><div class="k">Dew point</div><div class="v">${round(cToF(o.dewpoint?.value))}°</div></div>
-      <div class="stat"><div class="k">Rain chance (this hr)</div><div class="v">${firstHour.probabilityOfPrecipitation?.value ?? 0}%</div></div>
+      <div class="stat"><div class="k">Rain this hour</div><div class="v">${firstHour.probabilityOfPrecipitation?.value ?? 0}%</div></div>
       <div class="stat"><div class="k">Visibility</div><div class="v">${vis == null ? '—' : round(vis) + ' mi'}</div></div>
       <div class="stat"><div class="k">Pressure</div><div class="v">${pres == null ? '—' : pres.toFixed(2) + ' in'} <span id="presTrend" class="trend"></span></div></div>
     </div>
@@ -473,7 +518,21 @@ function renderHourly(periods) {
       <div class="d">${p.temperature}°</div>
       <div class="p">${pop ? '💧' + pop + '%' : ''}</div></div>`;
   }).join('');
+  hourlyArrows();
 }
+
+// Carousel arrows: each click moves most of a screenful, and an arrow hides when there's nothing more that way.
+function hourlyArrows() {
+  const el = $('hourly'), max = el.scrollWidth - el.clientWidth;
+  $('hrPrev').hidden = el.scrollLeft < 4;
+  $('hrNext').hidden = el.scrollLeft > max - 4;
+}
+const hourlyMove = dir => $('hourly').scrollBy({ left: dir * $('hourly').clientWidth * 0.8,
+  behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+$('hrPrev').onclick = () => hourlyMove(-1);
+$('hrNext').onclick = () => hourlyMove(1);
+$('hourly').addEventListener('scroll', hourlyArrows, { passive: true });
+new ResizeObserver(hourlyArrows).observe($('hourly'));   // also covers opening the folded card
 
 function renderDaily(periods) {
   // Pair each daytime period with the night after it. If the list starts at night, show "Tonight" alone.
